@@ -27,7 +27,7 @@ public partial class SaveSnapshotWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        Native.UseDarkTitleBar(new WindowInteropHelper(this).Handle);
+        Theme.ApplyTitleBar(this);
     }
 
     private void Candidate_PropertyChanged(object? sender, PropertyChangedEventArgs e)

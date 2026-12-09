@@ -205,6 +205,7 @@ public static class HelpContent
             {
                 new("Settings", new[]
                 {
+                    "**Theme:** **System** follows Windows' light or dark app mode, live; or choose **Light** or **Dark**. The sun/moon button at the top switches between light and dark in one click.",
                     "**Open sessions in:** a separate PowerShell window each, or tabs in one Windows Terminal window.",
                     "**Start with Windows:** Stowdeck starts in the system tray when you sign in.",
                     "**Start menu shortcut:** adds Stowdeck to the Start menu.",

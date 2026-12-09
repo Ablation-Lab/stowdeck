@@ -24,6 +24,8 @@ public partial class App : Application
         base.OnStartup(e);
         Services.LaunchGuard.LogEvent("APP", $"started mode={(StartInTray ? "tray (--startup)" : "window")} exe={Environment.ProcessPath}");
         TakeOverFromOldName();
+        Theme.Start(this, Services.AppSettings.Load().Theme); // before any window, so none flashes the wrong theme
+        Theme.Changed += RestyleTrayMenu;
 
         var window = new MainWindow();
         MainWindow = window;
@@ -39,6 +41,8 @@ public partial class App : Application
         _exiting = true;
         Services.LaunchGuard.LogEvent("APP", "exited");
         _showEvent?.Set(); // release the listener thread
+        Theme.Changed -= RestyleTrayMenu;
+        Theme.Stop();
         RemoveTrayIcon();
         base.OnExit(e);
     }
@@ -125,6 +129,7 @@ public partial class App : Application
             var menu = new System.Windows.Forms.ContextMenuStrip();
             menu.Items.Add("Open Stowdeck", null, (_, _) => ShowMainWindow());
             menu.Items.Add("Exit", null, (_, _) => Shutdown());
+            TrayMenu.Apply(menu, TrayMenu.From(Resources.MergedDictionaries[0]));
             _tray = new System.Windows.Forms.NotifyIcon
             {
                 Icon = LoadTrayIcon(),
@@ -144,6 +149,11 @@ public partial class App : Application
             RemoveTrayIcon();
             return false;
         }
+    }
+
+    private void RestyleTrayMenu()
+    {
+        if (_tray?.ContextMenuStrip is { } menu) TrayMenu.Apply(menu, TrayMenu.From(Resources.MergedDictionaries[0]));
     }
 
     private static System.Drawing.Icon LoadTrayIcon()

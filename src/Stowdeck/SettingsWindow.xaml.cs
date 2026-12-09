@@ -19,6 +19,8 @@ public partial class SettingsWindow : Window
         StartMenu.IsChecked = _integration.HasStartMenuShortcut;
         UpdateStartupWarning();
 
+        // The choice in effect (it's also what's saved, unless saving failed).
+        (Theme.Choice switch { ThemeChoice.Light => ThemeLight, ThemeChoice.Dark => ThemeDark, _ => ThemeSystem }).IsChecked = true;
         var settings = AppSettings.Load();
         (settings.OpenIn == OpenMode.WindowsTerminalTab ? OpenInTerminal : OpenInPowerShell).IsChecked = true;
         OpenInTerminal.IsEnabled = false; // until the check below confirms Windows Terminal is installed
@@ -85,6 +87,15 @@ public partial class SettingsWindow : Window
         }, () => { });
     }
 
+    /// <summary>Applies straight away (this window too) and remembers it.</summary>
+    private void Theme_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var choice = ThemeLight.IsChecked == true ? ThemeChoice.Light : ThemeDark.IsChecked == true ? ThemeChoice.Dark : ThemeChoice.System;
+        Theme.Set(choice);
+        MainWindow.SaveTheme(choice);
+    }
+
     private void OpenIn_Checked(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -104,7 +115,7 @@ public partial class SettingsWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        Native.UseDarkTitleBar(new WindowInteropHelper(this).Handle);
+        Theme.ApplyTitleBar(this);
     }
 
     private void StartWithWindows_Changed(object sender, RoutedEventArgs e)

@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
-using System.Windows.Media;
 using Stowdeck.Services;
 
 namespace Stowdeck.ViewModels;
@@ -34,9 +33,16 @@ public static class Highlight
             return;
         }
         tb.Inlines.Clear();
-        var back = tb.TryFindResource("SearchHit") as Brush ?? Brushes.Goldenrod;
-        var fore = tb.TryFindResource("SearchHitText") as Brush ?? Brushes.Black;
         foreach (var (piece, hit) in SessionSearch.Split(text, query))
-            tb.Inlines.Add(hit ? new Run(piece) { Background = back, Foreground = fore } : new Run(piece));
+        {
+            var run = new Run(piece);
+            if (hit)
+            {
+                // Resource references, so the highlight follows a light/dark switch.
+                run.SetResourceReference(TextElement.BackgroundProperty, "SearchHit");
+                run.SetResourceReference(TextElement.ForegroundProperty, "SearchHitText");
+            }
+            tb.Inlines.Add(run);
+        }
     }
 }

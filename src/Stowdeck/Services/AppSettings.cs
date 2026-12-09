@@ -14,6 +14,15 @@ public enum OpenMode
     WindowsTerminalTab,
 }
 
+/// <summary>Light or dark mode (Settings, or the sun/moon button in the window's top bar).</summary>
+public enum ThemeChoice
+{
+    /// <summary>Follow Windows' light or dark app mode, live (the default).</summary>
+    System,
+    Light,
+    Dark,
+}
+
 /// <summary>
 /// App preferences in %APPDATA%\Stowdeck\settings.json. A missing or unreadable file means defaults.
 /// (Start with Windows and the Start menu shortcut are not stored here: the registry value and the
@@ -23,6 +32,9 @@ public sealed class AppSettings
 {
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public OpenMode OpenIn { get; set; } = OpenMode.PowerShellWindow;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public ThemeChoice Theme { get; set; } = ThemeChoice.System;
 
     /// <summary>
     /// Optional: the source repository the version footer compares against. When unset, the repository the
@@ -52,6 +64,7 @@ public sealed class AppSettings
             if (!File.Exists(path) || new FileInfo(path).Length > 64 * 1024) return new AppSettings();
             var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path, Encoding.UTF8), Json) ?? new AppSettings();
             if (!Enum.IsDefined(s.OpenIn)) s.OpenIn = OpenMode.PowerShellWindow;
+            if (!Enum.IsDefined(s.Theme)) s.Theme = ThemeChoice.System;
             return s;
         }
         catch

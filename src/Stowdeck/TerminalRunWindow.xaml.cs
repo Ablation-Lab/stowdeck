@@ -38,7 +38,7 @@ public partial class TerminalRunWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        Native.UseDarkTitleBar(new WindowInteropHelper(this).Handle);
+        Theme.ApplyTitleBar(this);
     }
 
     private void Row_PropertyChanged(object? sender, PropertyChangedEventArgs e)

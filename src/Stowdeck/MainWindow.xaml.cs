@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         RecentList.ItemsSource = _recentRows;
         TerminalList.ItemsSource = _terminalRows;
         InitSearch();
+        InitTheme();
         _git.Updated += GitChecked;
         ShowVersion(BuildInfo.Current, null);
         ShowRuntime(DotNetRuntime.Current, null, null);
@@ -77,7 +78,7 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        Native.UseDarkTitleBar(new WindowInteropHelper(this).Handle);
+        Theme.ApplyTitleBar(this);
     }
 
     // ============================================================ tabs
@@ -415,7 +416,7 @@ public partial class MainWindow : Window
     {
         bool outdated = status?.Outdated == true;
         RuntimeRun.Text = " · " + DotNetRuntime.FooterText(runtime, DotNetRuntime.IsSelfContained, installed);
-        RuntimeRun.Foreground = (System.Windows.Media.Brush)FindResource(outdated ? "Warn" : "Faint");
+        RuntimeRun.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, outdated ? "Warn" : "Faint");
         RuntimeRun.ToolTip = RuntimeTooltip.Build(runtime, DotNetRuntime.IsSelfContained, installed, status, $"{runtime.Major}.{runtime.Minor}");
     }
 
@@ -423,7 +424,7 @@ public partial class MainWindow : Window
     {
         bool update = status?.State == UpdateState.UpdateAvailable;
         VersionRun.Text = "  ·  " + build.FooterText + (update ? " · update available" : "");
-        VersionRun.Foreground = (System.Windows.Media.Brush)FindResource(update ? "Warn" : "Faint");
+        VersionRun.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, update ? "Warn" : "Faint");
 
         var tip = new List<string> { $"Stowdeck {build.Version}" };
         if (build.Commit != null) tip.Add("Commit " + build.Commit + (build.SourceDirty ? " (built with uncommitted changes)" : ""));

@@ -179,19 +179,36 @@ public interface INameableRow
     string MainLabel { get; }
 }
 
+/// <summary>
+/// Status colours (Current tab dots and words, Terminals tab types), taken from the palette in use (the Status* keys
+/// in Themes/Dark.xaml and Light.xaml). Frozen copies, so rows can be built on any thread; rows re-read them on
+/// <see cref="CurrentRow.RefreshTheme"/> after a theme change.
+/// </summary>
 internal static class Brushes2
 {
-    private static SolidColorBrush B(string hex)
+    private static readonly SolidColorBrush Fallback = Frozen(Colors.Gray);
+    public static SolidColorBrush Working { get; private set; } = Fallback;
+    public static SolidColorBrush Waiting { get; private set; } = Fallback;
+    public static SolidColorBrush Idle { get; private set; } = Fallback;
+    public static SolidColorBrush Other { get; private set; } = Fallback;
+    public static SolidColorBrush Unmatched { get; private set; } = Fallback;
+
+    public static void Use(ResourceDictionary palette)
     {
-        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        SolidColorBrush Get(string key) => palette[key] is SolidColorBrush b ? Frozen(b.Color) : Fallback;
+        Working = Get("StatusWorking");
+        Waiting = Get("StatusWaiting");
+        Idle = Get("StatusIdle");
+        Other = Get("StatusOther");
+        Unmatched = Get("StatusUnmatched");
+    }
+
+    private static SolidColorBrush Frozen(Color c)
+    {
+        var b = new SolidColorBrush(c);
         b.Freeze();
         return b;
     }
-    public static readonly SolidColorBrush Working = B("#E5B567");
-    public static readonly SolidColorBrush Waiting = B("#7AA7E0");
-    public static readonly SolidColorBrush Idle = B("#7FB685");
-    public static readonly SolidColorBrush Other = B("#8A9099");
-    public static readonly SolidColorBrush Unmatched = B("#E07A7A");
 }
 
 /// <summary>
@@ -231,6 +248,9 @@ public sealed class CurrentRow : Observable, INameableRow, IProjectRow, ISearcha
     }
 
     public void RefreshTimes() => Raise(nameof(AgoText));
+
+    /// <summary>After a light/dark switch: the status colour comes from the new palette.</summary>
+    public void RefreshTheme() => Raise(nameof(StatusBrush));
 
     public RowSearch Search { get; } = new();
     public bool IsSearchMatch => Search.IsMatch;

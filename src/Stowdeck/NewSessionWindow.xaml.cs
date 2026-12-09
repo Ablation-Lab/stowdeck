@@ -29,7 +29,7 @@ public partial class NewSessionWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        Native.UseDarkTitleBar(new WindowInteropHelper(this).Handle);
+        Theme.ApplyTitleBar(this);
     }
 
     private void Browse_Click(object sender, RoutedEventArgs e)
