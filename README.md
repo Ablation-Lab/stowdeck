@@ -335,12 +335,12 @@ Starting Stowdeck while it's already open brings the existing window forward, in
 
 The bottom of the **Current** tab shows a line like this:
 
-`Auto-refreshes every 10 s · v2.1.0 · build efdb1f5 · 9 Dec 2026 · Runs on .NET 10.0.16 (Desktop Runtime 10.0.16 installed)`
+`Auto-refreshes every 10 s · v2.1.0 · build efdb1f5 · 9 Dec 2026 · .NET 10.0.16 (installed 10.0.16)`
 
 - **App part** (`v2.1.0 · build efdb1f5 · 9 Dec 2026`): the app's version, the commit it was built from, and the build date. A `+` after the commit means the build had uncommitted changes.
   - **Grey:** up to date, or the check couldn't run.
   - **Red with "update available":** your local clone has newer commits to the app than this copy was built from, typically right after a `git pull`. Hover to see how many, and where: "Double-click install.cmd in … to update". It never checks GitHub, so it can't tell you about changes you haven't pulled.
-- **Runtime part** (`Runs on .NET 10.0.16 (Desktop Runtime 10.0.16 installed)`): the .NET version the app is actually running on, and the newest Windows Desktop Runtime of that version installed on the PC (what Stowdeck needs; it starts on that one next time). A self-contained copy says *self-contained* instead. Hover for details:
+- **Runtime part** (`.NET 10.0.16 (installed 10.0.16)`): the .NET version the app is actually running on, then the newest Windows Desktop Runtime of that version installed on the PC (what Stowdeck needs; it starts on that one next time). A self-contained copy says *self-contained* instead. Hover for details:
   - **Running on:** the version, and whether the app uses the PC's shared .NET (*framework-dependent*) or carries its own (*self-contained*).
   - **Installed on this PC:** every .NET and Windows Desktop runtime found on the machine.
   - **Latest patch and support:** the newest patch for that .NET version, and when Microsoft's support for it ends.

@@ -38,17 +38,18 @@ public static class DotNetRuntime
     private static string Norm(string p) => p.TrimEnd('\\', '/');
 
     /// <summary>
-    /// The footer's runtime part: "Runs on .NET 10.0.16", plus the installed Windows Desktop runtime of the same
-    /// major version (what this WPF app needs; the newest patch is what it starts on next time), once known.
+    /// The footer's runtime part: ".NET 10.0.16 (installed 10.0.16)": the .NET it runs on, then the newest installed
+    /// Windows Desktop runtime of that major version (what this WPF app needs, and starts on next time), once known.
+    /// Kept short so it fits the footer at the window's default width.
     /// </summary>
     public static string FooterText(Version running, bool selfContained, InstalledRuntimes? installed)
     {
-        var text = "Runs on " + Display(running);
+        var text = Display(running);
         if (selfContained) return text + " (self-contained)";
         var desktop = installed?.WindowsDesktop
             .Where(v => Version.TryParse(v, out var p) && p.Major == running.Major) // releases only, not previews
             .LastOrDefault(); // the list is in version order
-        return desktop == null ? text : text + $" (Desktop Runtime {desktop} installed)";
+        return desktop == null ? text : text + $" (installed {desktop})";
     }
 }
 

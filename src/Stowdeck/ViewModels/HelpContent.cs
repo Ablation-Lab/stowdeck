@@ -216,7 +216,7 @@ public static class HelpContent
                 }),
                 new("Footer", new[]
                 {
-                    "The bottom line shows the version and build, and the .NET version it runs on with the installed Windows Desktop Runtime. It turns red with **update available** when your copy of the repository has newer app changes than the installed app: run install.cmd again.",
+                    "The bottom line shows the version and build, and the .NET version it runs on, followed by the newest Windows Desktop Runtime installed. It turns red with **update available** when your copy of the repository has newer app changes than the installed app: run install.cmd again.",
                     "The .NET part turns red when the runtime it uses is out of date or out of support. Hover over it for details.",
                 }),
             }),

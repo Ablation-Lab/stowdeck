@@ -245,14 +245,14 @@ public sealed class DotNetCheckTests : IDisposable
     public void FooterShowsTheRuntimeAndTheInstalledDesktopRuntime()
     {
         var installed = new InstalledRuntimes(new[] { "8.0.11", "10.0.16" }, new[] { "8.0.11", "10.0.15", "10.0.16", "11.0.0-preview.1" });
-        Assert.Equal("Runs on .NET 10.0.16 (Desktop Runtime 10.0.16 installed)",
+        Assert.Equal(".NET 10.0.16 (installed 10.0.16)",
             DotNetRuntime.FooterText(new Version(10, 0, 16), selfContained: false, installed));
         // A newer patch installed while the app was running: it's what the app starts on next time.
-        Assert.Equal("Runs on .NET 10.0.15 (Desktop Runtime 10.0.16 installed)",
+        Assert.Equal(".NET 10.0.15 (installed 10.0.16)",
             DotNetRuntime.FooterText(new Version(10, 0, 15), selfContained: false, installed));
-        Assert.Equal("Runs on .NET 10.0.16", DotNetRuntime.FooterText(new Version(10, 0, 16), selfContained: false, null)); // not looked up yet
-        Assert.Equal("Runs on .NET 9.0.2", DotNetRuntime.FooterText(new Version(9, 0, 2), selfContained: false, installed)); // none of that major
-        Assert.Equal("Runs on .NET 10.0.16 (self-contained)", DotNetRuntime.FooterText(new Version(10, 0, 16), selfContained: true, installed));
+        Assert.Equal(".NET 10.0.16", DotNetRuntime.FooterText(new Version(10, 0, 16), selfContained: false, null)); // not looked up yet
+        Assert.Equal(".NET 9.0.2", DotNetRuntime.FooterText(new Version(9, 0, 2), selfContained: false, installed)); // none of that major
+        Assert.Equal(".NET 10.0.16 (self-contained)", DotNetRuntime.FooterText(new Version(10, 0, 16), selfContained: true, installed));
     }
 
     [Fact]
