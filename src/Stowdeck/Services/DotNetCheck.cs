@@ -36,6 +36,20 @@ public static class DotNetRuntime
     }
 
     private static string Norm(string p) => p.TrimEnd('\\', '/');
+
+    /// <summary>
+    /// The footer's runtime part: "Runs on .NET 10.0.16", plus the installed Windows Desktop runtime of the same
+    /// major version (what this WPF app needs; the newest patch is what it starts on next time), once known.
+    /// </summary>
+    public static string FooterText(Version running, bool selfContained, InstalledRuntimes? installed)
+    {
+        var text = "Runs on " + Display(running);
+        if (selfContained) return text + " (self-contained)";
+        var desktop = installed?.WindowsDesktop
+            .Where(v => Version.TryParse(v, out var p) && p.Major == running.Major) // releases only, not previews
+            .LastOrDefault(); // the list is in version order
+        return desktop == null ? text : text + $" (Desktop Runtime {desktop} installed)";
+    }
 }
 
 /// <summary>.NET runtimes installed on this PC, read from the dotnet install folders (no dotnet.exe is run).</summary>

@@ -109,6 +109,66 @@ internal static class Fmt
     }
 }
 
+/// <summary>
+/// A row the search box filters (Current and Recent). <see cref="IsSearchMatch"/> drives the list's live filter;
+/// the rest is what the row shows of the search: highlighted words and a line saying where hidden matches were.
+/// </summary>
+public interface ISearchableRow
+{
+    string? SearchSessionId { get; }
+    /// <summary>The Claude Code transcript, for "Search conversations" (null when there's none yet).</summary>
+    string? TranscriptPath { get; }
+    /// <summary>Name, folder, git branch and title. Notes from snapshots are added by the window.</summary>
+    IEnumerable<SearchField> SearchFields();
+    bool IsSearchMatch { get; }
+    void ShowSearch(SearchQuery? query, SearchMatch match, bool inConversations);
+}
+
+/// <summary>A row's search state (shared by <see cref="CurrentRow"/> and <see cref="RecentRow"/>).</summary>
+public sealed class RowSearch : Observable
+{
+    private bool _isMatch = true;
+    private SearchQuery? _query, _summaryQuery;
+    private string? _detail;
+
+    public bool IsMatch => _isMatch;
+    /// <summary>The words to highlight in the name and folder (null: no search).</summary>
+    public SearchQuery? Query => _query;
+    /// <summary>Also highlighted in the last message when conversations are searched (it's conversation text).</summary>
+    public SearchQuery? SummaryQuery => _summaryQuery;
+    public string? Detail => _detail;
+    public Visibility DetailVisibility => _detail == null ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>Returns true when <see cref="IsMatch"/> changed (the row raises it for the live filter).</summary>
+    public bool Apply(SearchQuery? query, SearchMatch match, bool inConversations)
+    {
+        bool matchChanged = _isMatch != match.IsMatch;
+        _isMatch = match.IsMatch;
+        if (!Equals(_query, query)) { _query = query; Raise(nameof(Query)); }
+        var summary = inConversations ? query : null;
+        if (!Equals(_summaryQuery, summary)) { _summaryQuery = summary; Raise(nameof(SummaryQuery)); }
+        if (_detail != match.Detail) { _detail = match.Detail; Raise(nameof(Detail)); Raise(nameof(DetailVisibility)); }
+        if (matchChanged) Raise(nameof(IsMatch));
+        return matchChanged;
+    }
+}
+
+internal static class SearchFieldsFor
+{
+    /// <summary>The fields every session row is searched by.</summary>
+    public static IEnumerable<SearchField> Session(string mainLabel, string secondaryText, string? nickname, string? title,
+        string? projectDir, string? transcriptBranch, GitBadge git)
+    {
+        yield return new SearchField("Name", mainLabel, Shown: true);
+        yield return new SearchField("Folder", secondaryText, Shown: true);
+        if (nickname != null) yield return new SearchField("Title", title, Shown: false); // the nickname hides the title
+        yield return new SearchField("Folder", projectDir, Shown: false);
+        yield return new SearchField("Branch", transcriptBranch, Shown: false);
+        if (git.State?.Branch is { } now && !string.Equals(now, transcriptBranch, StringComparison.Ordinal))
+            yield return new SearchField("Branch", now, Shown: false); // the folder's branch now, from the badge check
+    }
+}
+
 /// <summary>A row that can carry a Stowdeck nickname (Current, Recent and snapshot rows).</summary>
 public interface INameableRow
 {
@@ -138,7 +198,7 @@ internal static class Brushes2
 /// A row on the "Current" tab. Rows are updated in place on each refresh (keyed by PID) so tooltips,
 /// scroll position and focus survive the 10-second auto-refresh.
 /// </summary>
-public sealed class CurrentRow : Observable, INameableRow, IProjectRow
+public sealed class CurrentRow : Observable, INameableRow, IProjectRow, ISearchableRow
 {
     private RunningSession _running;
     private SessionInfo? _info;
@@ -171,6 +231,17 @@ public sealed class CurrentRow : Observable, INameableRow, IProjectRow
     }
 
     public void RefreshTimes() => Raise(nameof(AgoText));
+
+    public RowSearch Search { get; } = new();
+    public bool IsSearchMatch => Search.IsMatch;
+    public string? SearchSessionId => NameableSessionId;
+    public string? TranscriptPath => Info?.FilePath;
+    public IEnumerable<SearchField> SearchFields() =>
+        SearchFieldsFor.Session(MainLabel, SecondaryText, Nickname, Title, ProjectDir, Info?.GitBranch, Git);
+    public void ShowSearch(SearchQuery? query, SearchMatch match, bool inConversations)
+    {
+        if (Search.Apply(query, match, inConversations)) Raise(nameof(IsSearchMatch));
+    }
 
     public RunningSession Running => _running;
     public SessionInfo? Info => _info;
@@ -243,7 +314,7 @@ public sealed class CurrentRow : Observable, INameableRow, IProjectRow
 }
 
 /// <summary>A row on the "Recent" tab.</summary>
-public sealed class RecentRow : Observable, INameableRow, IProjectRow
+public sealed class RecentRow : Observable, INameableRow, IProjectRow, ISearchableRow
 {
     /// <summary>
     /// Brings <paramref name="rows"/> in line with <paramref name="fresh"/> in place (keyed by session ID), so the
@@ -315,6 +386,17 @@ public sealed class RecentRow : Observable, INameableRow, IProjectRow
     }
 
     public bool IsChecked { get => _isChecked; set => Set(ref _isChecked, value); }
+
+    public RowSearch Search { get; } = new();
+    public bool IsSearchMatch => Search.IsMatch;
+    public string? SearchSessionId => Info.SessionId;
+    public string? TranscriptPath => Info.FilePath;
+    public IEnumerable<SearchField> SearchFields() =>
+        SearchFieldsFor.Session(MainLabel, SecondaryText, Nickname, Info.Title, Info.ProjectDir, Info.GitBranch, Git);
+    public void ShowSearch(SearchQuery? query, SearchMatch match, bool inConversations)
+    {
+        if (Search.Apply(query, match, inConversations)) Raise(nameof(IsSearchMatch));
+    }
 
     public string FolderName => Fmt.FolderName(Info.ProjectDir);
     /// <summary>Set off the UI thread via <see cref="Services.FolderProbe"/>.</summary>

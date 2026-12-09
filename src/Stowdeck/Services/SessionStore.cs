@@ -143,7 +143,7 @@ public sealed class SessionStore
         private bool _missing;
 
         private readonly List<string> _cwds = new();
-        private string? _firstPrompt, _lastPrompt, _aiTitle, _customTitle, _agentName, _continuedIn;
+        private string? _firstPrompt, _lastPrompt, _aiTitle, _customTitle, _agentName, _continuedIn, _gitBranch;
         private DateTimeOffset? _firstTs, _lastTs;
         private bool _hasConversation;
 
@@ -153,7 +153,7 @@ public sealed class SessionStore
         {
             _offset = 0;
             _cwds.Clear();
-            _firstPrompt = _lastPrompt = _aiTitle = _customTitle = _agentName = _continuedIn = null;
+            _firstPrompt = _lastPrompt = _aiTitle = _customTitle = _agentName = _continuedIn = _gitBranch = null;
             _firstTs = _lastTs = null;
             _hasConversation = false;
         }
@@ -292,6 +292,7 @@ public sealed class SessionStore
                 if (Str(root, "cwd") is { Length: > 0 } cwd && _cwds.Count < 64 &&
                     !_cwds.Contains(cwd, StringComparer.OrdinalIgnoreCase))
                     _cwds.Add(cwd);
+                if (Str(root, "gitBranch") is { Length: > 0 } branch) _gitBranch = branch; // the latest one wins
 
                 switch (type)
                 {
@@ -407,6 +408,7 @@ public sealed class SessionStore
                 LastActive = _lastTs ?? new DateTimeOffset(_lastWriteUtc, TimeSpan.Zero),
                 Started = _firstTs,
                 ContinuedIn = _continuedIn,
+                GitBranch = _gitBranch,
             };
         }
     }

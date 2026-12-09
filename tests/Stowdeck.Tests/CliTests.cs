@@ -87,7 +87,7 @@ public sealed class CliTests
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null && !File.Exists(Path.Combine(dir.FullName, "Stowdeck.sln"))) dir = dir.Parent;
         var config = AppContext.BaseDirectory.Contains(@"\Release\") ? "Release" : "Debug";
-        return Path.Combine(dir!.FullName, "src", "Stowdeck", "bin", config, "net8.0-windows", "win-x64", "Stowdeck.exe");
+        return Path.Combine(dir!.FullName, "src", "Stowdeck", "bin", config, "net10.0-windows", "win-x64", "Stowdeck.exe");
     }
 
     private static (int Code, string Out, string Err) RunExe(params string[] args)
