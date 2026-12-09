@@ -15,6 +15,8 @@ public sealed record SessionInfo
     public DateTimeOffset LastActive { get; init; }
     public DateTimeOffset? Started { get; init; }
     public string? ContinuedIn { get; init; }
+    /// <summary>The git branch the session was last on, as Claude Code recorded it (null outside a repository).</summary>
+    public string? GitBranch { get; init; }
 }
 
 public enum RunState { Working, Waiting, Idle, Other, Starting, Unmatched }

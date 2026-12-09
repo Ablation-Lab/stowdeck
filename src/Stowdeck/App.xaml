@@ -18,6 +18,9 @@
         <SolidColorBrush x:Key="Warn" Color="#E07A7A"/>
         <SolidColorBrush x:Key="Note" Color="#C9B37E"/>
         <SolidColorBrush x:Key="Good" Color="#7FB685"/>
+        <!-- Search words highlighted in the Current and Recent lists -->
+        <SolidColorBrush x:Key="SearchHit" Color="#D98A6A"/>
+        <SolidColorBrush x:Key="SearchHitText" Color="#1B1C1F"/>
 
         <!-- Keyed, and set explicitly on every window: an implicit TargetType="Window" style does NOT apply
              to Window subclasses (MainWindow, SettingsWindow, ...), which left them white. -->

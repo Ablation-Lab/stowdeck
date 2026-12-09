@@ -30,7 +30,7 @@
   "Start with Windows" is never turned on here, except to carry over SessionKeeper's entry as described above;
   otherwise tick it in the app's Settings if you want it.
   Installing under Program Files is refused: it needs admin rights, and updates would fail.
-  Requires the .NET 8 SDK (dotnet) to build. Stops at the first error.
+  Requires the .NET 10 SDK (dotnet) to build. Stops at the first error.
 
 .EXAMPLE
   install.cmd
@@ -73,7 +73,7 @@ function Get-StartupCommand {
 }
 
 if (-not (Test-Path -LiteralPath $project)) { throw "Can't find $project. Run this from the Stowdeck repository folder." }
-if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { throw 'The .NET 8 SDK (dotnet) is required: https://dotnet.microsoft.com/download/dotnet/8.0' }
+if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { throw 'The .NET 10 SDK (dotnet) is required: https://dotnet.microsoft.com/download/dotnet/10.0' }
 
 $Destination = [System.IO.Path]::GetFullPath($Destination).TrimEnd('\')
 foreach ($pf in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432) | Where-Object { $_ }) {

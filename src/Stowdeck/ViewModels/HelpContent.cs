@@ -61,6 +61,13 @@ public static class HelpContent
                     "**New session…** starts a fresh Claude Code session in a folder you pick.",
                     "**Open** on a row opens a second window on that session. As it's already running, you're asked first: two windows on one conversation can mix up its history.",
                 }),
+                new("Search", new[]
+                {
+                    "Type in the search box at the top (or press **Ctrl+F**) to filter the Current and Recent lists as you type. It looks at the session's name, project folder, git branch and the notes you saved with it in snapshots.",
+                    "Every word must match, in any of those, and case doesn't matter: **promo build** finds a session named Promo on the branch release-build. Matches are highlighted, and a match you can't see on the row (the full folder path, the branch, a note) is spelled out under it.",
+                    "Tick **Search conversations** to also search what was said in each Claude Code session. Stowdeck reads the conversation files in the background (it never changes them) and shows **Searching…** meanwhile, with a snippet of the conversation under each match.",
+                    "**Esc** clears the search and **Down** moves into the results. The search stays when the list refreshes or you switch tabs, until you clear it.",
+                }),
             }),
 
         new(Recent, "Recent tab",
@@ -78,6 +85,13 @@ public static class HelpContent
                     "A green **running** badge means the session is open now. You'll be asked whether to skip running ones.",
                     "**Save selected as snapshot…** keeps the ticked sessions for later instead.",
                     "A red **folder missing** badge means the project folder has gone, so that session can't be reopened.",
+                }),
+                new("Search", new[]
+                {
+                    "Type in the search box at the top (or press **Ctrl+F**) to filter the Current and Recent lists as you type. It looks at the session's name, project folder, git branch and the notes you saved with it in snapshots.",
+                    "Every word must match, in any of those, and case doesn't matter: **promo build** finds a session named Promo on the branch release-build. Matches are highlighted, and a match you can't see on the row (the full folder path, the branch, a note) is spelled out under it.",
+                    "Tick **Search conversations** to also search what was said in each Claude Code session. Stowdeck reads the conversation files in the background (it never changes them) and shows **Searching…** meanwhile, with a snippet of the conversation under each match.",
+                    "Ticked sessions the search hides stay ticked, and the count says so. **Esc** clears the search and **Down** moves into the results. The search stays when the list refreshes or you switch tabs, until you clear it.",
                 }),
             }),
 
@@ -198,10 +212,11 @@ public static class HelpContent
                 new("Keyboard", new[]
                 {
                     "**F1:** this help. **Enter** or double-click: open the selected row. **Space:** tick the selected row (Recent and Terminals). **F2:** rename the selected session.",
+                    "**Ctrl+F:** the search box. In it, **Esc** clears the search and **Down** moves to the first result.",
                 }),
                 new("Footer", new[]
                 {
-                    "The bottom line shows the version and build. It turns red with **update available** when your copy of the repository has newer app changes than the installed app: run install.cmd again.",
+                    "The bottom line shows the version and build, and the .NET version it runs on, followed by the newest Windows Desktop Runtime installed. It turns red with **update available** when your copy of the repository has newer app changes than the installed app: run install.cmd again.",
                     "The .NET part turns red when the runtime it uses is out of date or out of support. Hover over it for details.",
                 }),
             }),

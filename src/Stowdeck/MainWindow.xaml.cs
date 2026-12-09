@@ -50,6 +50,7 @@ public partial class MainWindow : Window
         CurrentList.ItemsSource = _currentRows;
         RecentList.ItemsSource = _recentRows;
         TerminalList.ItemsSource = _terminalRows;
+        InitSearch();
         _git.Updated += GitChecked;
         ShowVersion(BuildInfo.Current, null);
         ShowRuntime(DotNetRuntime.Current, null, null);
@@ -58,6 +59,7 @@ public partial class MainWindow : Window
         {
             _ = CheckForUpdatesAsync(); // background, once; never delays startup
             _ = CheckRuntimeAsync();    // likewise, in parallel
+            _ = LoadNotesAsync();       // snapshot notes, for the search box
             await RefreshCurrentAsync();
             _timer.Start();
         };
@@ -89,6 +91,7 @@ public partial class MainWindow : Window
         PanelRecent.Visibility = BarRecent.Visibility = rec ? Visibility.Visible : Visibility.Collapsed;
         PanelSnapshots.Visibility = BarSnapshots.Visibility = snap ? Visibility.Visible : Visibility.Collapsed;
         PanelTerminals.Visibility = BarTerminals.Visibility = term ? Visibility.Visible : Visibility.Collapsed;
+        SearchBar.Visibility = cur || rec ? Visibility.Visible : Visibility.Collapsed; // one search for both lists
         if (term) _ = RefreshTerminalsAsync();
 
         if (cur) _ = RefreshCurrentAsync();
@@ -330,6 +333,7 @@ public partial class MainWindow : Window
         foreach (var r in ProjectRows())
             if (r.ProjectFolder != null && string.Equals(GitStatusCache.Key(r.ProjectFolder), folder, StringComparison.OrdinalIgnoreCase))
                 r.Git.State = r.FolderMissing ? null : state;
+        if (!_query.IsEmpty) EvaluateSearch(); // the folder's current branch is searchable
     });
 
     /// <summary>Opens the help on the topic for the tab you're on.</summary>
@@ -348,6 +352,12 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             ShowHelp();
+            return;
+        }
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && !e.Handled)
+        {
+            e.Handled = true;
+            FocusSearch();
             return;
         }
         base.OnPreviewKeyDown(e);
@@ -404,7 +414,7 @@ public partial class MainWindow : Window
     private void ShowRuntime(Version runtime, RuntimeStatus? status, InstalledRuntimes? installed)
     {
         bool outdated = status?.Outdated == true;
-        RuntimeRun.Text = " · Runs on " + DotNetRuntime.Display(runtime);
+        RuntimeRun.Text = " · " + DotNetRuntime.FooterText(runtime, DotNetRuntime.IsSelfContained, installed);
         RuntimeRun.Foreground = (System.Windows.Media.Brush)FindResource(outdated ? "Warn" : "Faint");
         RuntimeRun.ToolTip = RuntimeTooltip.Build(runtime, DotNetRuntime.IsSelfContained, installed, status, $"{runtime.Major}.{runtime.Minor}");
     }
@@ -428,6 +438,7 @@ public partial class MainWindow : Window
             : TabRecent.IsChecked == true ? _recentStatus
             : TabTerminals.IsChecked == true ? _terminalStatus
             : _snapshotStatus;
+        StatusText.Text += SearchStatus();
     }
 
     /// <summary>Running session ids from a scan, plus sessions we just opened that haven't registered yet.</summary>
@@ -498,6 +509,7 @@ public partial class MainWindow : Window
 
             SyncCurrentRows(rows);
             UpdateGitBadges();
+            SearchAfterRefresh();
             _runningIds = WithRecentlyLaunched(rows.Where(r => r.SessionId != null).Select(r => r.SessionId!));
             CurrentEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             SaveCurrentButton.IsEnabled = rows.Any(r => r.ProjectDir != null);
@@ -713,6 +725,7 @@ public partial class MainWindow : Window
                 added: r => r.PropertyChanged += RecentRow_PropertyChanged,
                 removed: r => r.PropertyChanged -= RecentRow_PropertyChanged);
             UpdateGitBadges();
+            SearchAfterRefresh();
 
             RecentEmpty.Visibility = _recentRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             _recentStatus = $"{_recentRows.Count} session{(_recentRows.Count == 1 ? "" : "s")} · updated {DateTime.Now:HH:mm:ss}";
@@ -746,7 +759,9 @@ public partial class MainWindow : Window
     private void UpdateRecentSelection()
     {
         int n = _recentRows.Count(r => r.IsChecked);
-        RecentSelectionText.Text = n == 0 ? "Tick sessions to reopen or save" : $"{n} selected";
+        int hidden = HiddenTicked();
+        RecentSelectionText.Text = n == 0 ? "Tick sessions to reopen or save"
+            : $"{n} selected" + (hidden > 0 ? $" ({hidden} hidden by the search)" : "");
         ReopenButton.IsEnabled = SaveRecentButton.IsEnabled = n > 0;
         ReopenButton.Content = n > 0 ? $"Reopen selected ({n})" : "Reopen selected";
     }
@@ -810,7 +825,11 @@ public partial class MainWindow : Window
         SnapshotsEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         SnapshotList.SelectedItem = items.FirstOrDefault(i => string.Equals(i.File.Path, selectPath, StringComparison.OrdinalIgnoreCase))
                                     ?? items.FirstOrDefault();
-        if (!failed) _snapshotStatus = $"{items.Count} snapshot{(items.Count == 1 ? "" : "s")}";
+        if (!failed)
+        {
+            _snapshotStatus = $"{items.Count} snapshot{(items.Count == 1 ? "" : "s")}";
+            UpdateNotes(files);
+        }
         UpdateStatus();
 
         if (refreshRunning)
@@ -1346,6 +1365,7 @@ public partial class MainWindow : Window
         foreach (var r in _recentRows.Where(r => Same(r.NameableSessionId))) r.Nickname = name;
         if (SnapshotSessions.ItemsSource is System.Collections.IEnumerable snapRows)
             foreach (var r in snapRows.OfType<SnapshotSessionRow>().Where(r => Same(r.NameableSessionId))) r.Nickname = name;
+        if (!_query.IsEmpty) EvaluateSearch(); // names are searchable
     }
 
     // ============================================================ new session

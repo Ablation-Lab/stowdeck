@@ -1,4 +1,4 @@
-A small Windows app (C# / .NET 8 WPF) that saves your whole set of Claude Code sessions as a snapshot and restores it in one click, each in its own PowerShell window or Windows Terminal tab, resuming the same conversation. It shows your recent sessions and the ones running now, and has a Terminals tab for your other terminal windows (other CLI agents, dev servers, plain shells), so they can go in a snapshot too. It comes with a Claude Code plugin: a skill and commands Claude can use itself to list your sessions, save a snapshot and open the app.
+A small Windows app (C# / .NET 10 WPF) that saves your whole set of Claude Code sessions as a snapshot and restores it in one click, each in its own PowerShell window or Windows Terminal tab, resuming the same conversation. It shows your recent sessions and the ones running now, and has a Terminals tab for your other terminal windows (other CLI agents, dev servers, plain shells), so they can go in a snapshot too. It comes with a Claude Code plugin: a skill and commands Claude can use itself to list your sessions, save a snapshot and open the app.
 
 ## What it does
 
@@ -9,6 +9,7 @@ A small Windows app (C# / .NET 8 WPF) that saves your whole set of Claude Code s
 | **Snapshots** | Save a set of sessions (and terminals) with a name and notes, for example at the end of the day, and restore them all with one click later. | [Snapshots](#snapshots-save-and-restore-a-set-of-sessions) |
 | **Other terminals** | Lists terminal sessions that aren't Claude Code (Codex CLI, Gemini CLI, Aider, Copilot CLI, `npm run dev`, plain shells) with their folder, command and uptime, so you can save them in a snapshot too. | [Terminals tab](#terminals-tab-other-agents-programs-and-shells) |
 | **Safe reopening of terminals** | A saved terminal reopens in its folder. Its command runs again only after you've seen the exact text, and commands that look destructive start unticked with a warning. | [Reopening terminals](#reopening-terminals) |
+| **Search** | Filter the Current and Recent lists as you type, by name, folder, git branch and snapshot notes, and optionally inside the conversations, with the matches highlighted. | [Searching sessions](#searching-sessions) |
 | **Open one session** | Open any row with its **Open** button, a double-click or Enter. You're warned before a second copy of a running session opens. | [Opening a session](#opening-a-session) |
 | **Names** | Give a session your own name. It's shown on every tab and becomes its window or tab title. | [Naming sessions](#naming-sessions) |
 | **New session** | Start a fresh Claude Code session in a recent or chosen folder, optionally named. | [Starting a new session](#starting-a-new-session) |
@@ -35,7 +36,7 @@ You need Windows 10 or 11 (64-bit). No admin rights are needed.
 
 Settings will say this copy wasn't installed by `install.cmd`; that's expected for the release, and you can ignore it. To update, close Stowdeck (tray icon > **Exit**), then replace the exe with the one from a newer release. The version footer doesn't check for new releases.
 
-**Or build from source** (needs the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0))
+**Or build from source** (needs the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0))
 1. Get this repository onto your PC, for example with `git clone`.
 2. In the repository folder, double-click **install.cmd**.
 3. If Stowdeck is already running, you're asked whether to close it. It's closed cleanly, never killed, and the install carries on.
@@ -65,7 +66,7 @@ Settings will say this copy wasn't installed by `install.cmd`; that's expected f
 4. Delete the skill folder, `%USERPROFILE%\.claude\skills\stowdeck`.
 5. Optionally, delete `%APPDATA%\Stowdeck`, which holds your snapshots, session names, settings, logs and cache (the `cache` folder holds Microsoft's .NET release information for the footer).
 
-**Developing:** run `dotnet build`, then `dotnet test`. The development build is at `src\Stowdeck\bin\Debug\net8.0-windows\win-x64\Stowdeck.exe`. For everyday use, install it with `install.cmd`. You can also run `install.ps1` directly (`powershell -ExecutionPolicy Bypass -File install.ps1`). Without `-Interactive` it doesn't prompt; it stops with a message if Stowdeck is running.
+**Developing:** run `dotnet build`, then `dotnet test`. The development build is at `src\Stowdeck\bin\Debug\net10.0-windows\win-x64\Stowdeck.exe`. For everyday use, install it with `install.cmd`. You can also run `install.ps1` directly (`powershell -ExecutionPolicy Bypass -File install.ps1`). Without `-Interactive` it doesn't prompt; it stops with a message if Stowdeck is running.
 
 ## Using Stowdeck
 
@@ -143,6 +144,18 @@ If the folder doesn't exist, the dialog says so and nothing starts.
 5. To keep this selection for later instead, click **Save selected as snapshot…** (see below).
 
 Each row shows the last-active time and the first 8 characters of its session ID, so sessions with the same title can be told apart.
+
+### Searching sessions
+
+The search box above the **Current** and **Recent** lists filters them as you type (**Ctrl+F** jumps to it).
+
+- **What it matches:** the session's name (your name for it, or its title), its project folder, its git branch (the one Claude Code recorded for the session, and the folder's branch now), and the notes you saved with it in snapshots.
+- **How:** case doesn't matter, and every word must match, each in any of those. `promo build` finds a session named "Promo" on the branch `release-build`.
+- **Results:** the matching words are highlighted. A match you can't see on the row, such as the full folder path, the branch or a note, is spelled out on a line under it.
+- **Search conversations:** tick it to also search what was said in each Claude Code session: what you typed and Claude's replies, not tool output, thinking or subagents. A snippet from the conversation shows under each such match. The first search reads the conversation files in the background while **Searching…** shows; after that only what was added since is read. The files are opened read-only and never changed, the text is kept in memory only (never written to disk or logged), and it's freed when you untick the box.
+- **Keys:** **Esc** in the box clears the search, and **Down** moves to the first result.
+- **Nothing matches:** the list says **No sessions match**, with a **Clear** button.
+- **It stays:** the search is kept when the list refreshes, when you switch tabs or change the Recent window, until you clear it. On the Recent tab, ticked sessions that the search hides stay ticked, and the count below the list says how many are hidden.
 
 ### Snapshots: save and restore a set of sessions
 
@@ -322,12 +335,12 @@ Starting Stowdeck while it's already open brings the existing window forward, in
 
 The bottom of the **Current** tab shows a line like this:
 
-`Auto-refreshes every 10 s · v1.2.1 · build efdb1f5 · 3 Nov 2026 · Runs on .NET 8.0.33`
+`Auto-refreshes every 10 s · v2.1.0 · build efdb1f5 · 9 Dec 2026 · .NET 10.0.16 (installed 10.0.16)`
 
-- **App part** (`v1.2.1 · build efdb1f5 · 3 Nov 2026`): the app's version, the commit it was built from, and the build date. A `+` after the commit means the build had uncommitted changes.
+- **App part** (`v2.1.0 · build efdb1f5 · 9 Dec 2026`): the app's version, the commit it was built from, and the build date. A `+` after the commit means the build had uncommitted changes.
   - **Grey:** up to date, or the check couldn't run.
   - **Red with "update available":** your local clone has newer commits to the app than this copy was built from, typically right after a `git pull`. Hover to see how many, and where: "Double-click install.cmd in … to update". It never checks GitHub, so it can't tell you about changes you haven't pulled.
-- **Runtime part** (`Runs on .NET 8.0.33`): the .NET version the app is actually running on. Hover for details:
+- **Runtime part** (`.NET 10.0.16 (installed 10.0.16)`): the .NET version the app is actually running on, then the newest Windows Desktop Runtime of that version installed on the PC (what Stowdeck needs; it starts on that one next time). A self-contained copy says *self-contained* instead. Hover for details:
   - **Running on:** the version, and whether the app uses the PC's shared .NET (*framework-dependent*) or carries its own (*self-contained*).
   - **Installed on this PC:** every .NET and Windows Desktop runtime found on the machine.
   - **Latest patch and support:** the newest patch for that .NET version, and when Microsoft's support for it ends.
