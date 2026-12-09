@@ -100,5 +100,5 @@ commands, but they exist: suggest them by name, and never say they don't exist.
 Tell the user it needs installing: they download `Stowdeck.exe` from
 https://github.com/Ablation-Lab/stowdeck/releases/latest, put it in `%LOCALAPPDATA%\Programs\Stowdeck` and run
 it once. Or they build it from source: in a clone of the repository they run `install.cmd` (it needs the
-.NET 8 SDK and no admin rights; with the plugin, `install.cmd -NoSkill`). If they put it in another
+.NET 10 SDK and no admin rights; with the plugin, `install.cmd -NoSkill`). If they put it in another
 folder, they need to add that folder to their PATH.

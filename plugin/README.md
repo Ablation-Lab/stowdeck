@@ -49,7 +49,7 @@ Stowdeck has no server, account or telemetry, and collects nothing. Everything a
 
 1. Install the Stowdeck app (2.0.0 or later): download `Stowdeck.exe` from the [latest release](https://github.com/Ablation-Lab/stowdeck/releases/latest), put it in `%LOCALAPPDATA%\Programs\Stowdeck` (create the folder) and run it once. That's where the plugin looks for it. It's a self-contained Windows x64 exe, so you don't need .NET installed. It isn't code-signed, so Windows SmartScreen may warn the first time: choose **More info**, then **Run anyway**.
 
-   Or build it from source: run `install.cmd -NoSkill` in a clone of the [repository](https://github.com/Ablation-Lab/stowdeck). It needs the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). `-NoSkill` skips the separate copy of the skill, which the plugin already includes, so Claude Code doesn't load it twice.
+   Or build it from source: run `install.cmd -NoSkill` in a clone of the [repository](https://github.com/Ablation-Lab/stowdeck). It needs the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). `-NoSkill` skips the separate copy of the skill, which the plugin already includes, so Claude Code doesn't load it twice.
 2. In Claude Code (2.1.275 or later), add the marketplace and install the plugin in one step:
 
    ```text
