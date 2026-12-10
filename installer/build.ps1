@@ -10,7 +10,8 @@
   .privacy\patterns.txt.
 
 .PARAMETER UpgradeTest
-  Builds only Stowdeck-<version>-setup-UPGRADETEST.exe, an installer for testing install, upgrade and uninstall: its own AppId,
+  Builds only installer\out\test\Stowdeck-<version>-setup-UPGRADETEST.exe (kept apart from the real downloads), an
+  installer for testing install, upgrade and uninstall with installer\test-upgrade.ps1: its own AppId,
   program folder, shortcut names and Start with Windows key (all ending "UpgradeTest"), so it never touches a real install.
   Never ship it.
 .PARAMETER SetupVersion
@@ -59,11 +60,14 @@ $made = @()
 
 # ---------------------------------------------------------------- the installer
 $defs = @("/DAppVer=$setupVersion", "/DSrcExe=$exe")
+# Test installers go in their own folder, so one can never be mistaken for the real download.
+$setupDir = if ($UpgradeTest) { Join-Path $out 'test' } else { $out }
+$defs += "/O$setupDir"
 if ($UpgradeTest) { $defs += '/DUpgradeTest=1' }
 Write-Host 'Building the installer (Inno Setup) ...'
 & $iscc /Q @defs (Join-Path $PSScriptRoot 'Stowdeck.iss') | Out-Host
 if ($LASTEXITCODE) { throw 'Inno Setup failed.' }
-$made += Join-Path $out ("Stowdeck-$setupVersion-setup" + $(if ($UpgradeTest) { '-UPGRADETEST' } else { '' }) + '.exe')
+$made += Join-Path $setupDir ("Stowdeck-$setupVersion-setup" + $(if ($UpgradeTest) { '-UPGRADETEST' } else { '' }) + '.exe')
 
 if (-not $UpgradeTest) {
     # ------------------------------------------------------------ the single exe
