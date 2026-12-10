@@ -24,7 +24,7 @@ public partial class HelpWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        Native.UseDarkTitleBar(new WindowInteropHelper(this).Handle);
+        Theme.ApplyTitleBar(this);
     }
 
     private void SectionList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -46,7 +46,8 @@ public partial class HelpWindow : Window
                 var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                var marker = new TextBlock { Text = block.Numbered ? $"{i + 1}." : "•", Foreground = (System.Windows.Media.Brush)FindResource("Muted") };
+                var marker = new TextBlock { Text = block.Numbered ? $"{i + 1}." : "•" };
+                marker.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); // follows a light/dark switch
                 var text = Paragraph(block.Points[i], new Thickness(0));
                 Grid.SetColumn(text, 1);
                 row.Children.Add(marker);

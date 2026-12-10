@@ -27,7 +27,7 @@
             <Grid Grid.Row="1" Grid.Column="1" Margin="0,6,0,0">
                 <TextBox x:Name="SnapshotNoteBox" MaxLength="300" AutomationProperties.Name="Snapshot note"
                          TextChanged="SnapshotNoteBox_TextChanged"/>
-                <TextBlock x:Name="SnapshotNotePlaceholder" Text="Optional note for the whole snapshot" Foreground="{StaticResource Faint}"
+                <TextBlock x:Name="SnapshotNotePlaceholder" Text="Optional note for the whole snapshot" Foreground="{DynamicResource Faint}"
                            FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
             </Grid>
         </Grid>
@@ -68,7 +68,7 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="{Binding MainLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Grid.Column="1" Text="{Binding SecondaryText}" Style="{StaticResource MutedText}"
-                                           Foreground="{StaticResource Faint}" TextTrimming="CharacterEllipsis" MaxWidth="220" Margin="8,0,0,0"
+                                           Foreground="{DynamicResource Faint}" TextTrimming="CharacterEllipsis" MaxWidth="220" Margin="8,0,0,0"
                                            Visibility="{Binding SecondaryVisibility}" ToolTip="{Binding ProjectDir}"/>
                             </Grid>
                             <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
@@ -77,7 +77,7 @@
                             <TextBox x:Name="NoteBox" MaxLength="300" AutomationProperties.Name="Note"
                                      Text="{Binding Note, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      IsEnabled="{Binding IsChecked}" ToolTip="Optional note for this session"/>
-                            <TextBlock Text="Note (optional)" Foreground="{StaticResource Faint}" FontSize="12" Margin="8,0,0,0"
+                            <TextBlock Text="Note (optional)" Foreground="{DynamicResource Faint}" FontSize="12" Margin="8,0,0,0"
                                        VerticalAlignment="Center" IsHitTestVisible="False"
                                        Visibility="{Binding NotePlaceholderVisibility}"/>
                         </Grid>

@@ -20,7 +20,7 @@ public partial class InputDialog : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        Native.UseDarkTitleBar(new WindowInteropHelper(this).Handle);
+        Theme.ApplyTitleBar(this);
     }
 
     private void Ok_Click(object sender, RoutedEventArgs e)

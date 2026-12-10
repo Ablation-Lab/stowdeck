@@ -378,13 +378,22 @@ internal static class Native
         if (icon != IntPtr.Zero) DestroyIcon(icon);
     }
 
-    public static void UseDarkTitleBar(IntPtr hwnd)
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    /// <summary>
+    /// Dark or light standard title bar. A window that's already showing repaints its frame straight away, without
+    /// being activated, moved or brought forward.
+    /// </summary>
+    public static void SetTitleBarTheme(IntPtr hwnd, bool dark)
     {
         try
         {
-            int on = 1;
+            int on = dark ? 1 : 0;
             if (DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int)) != 0)
                 DwmSetWindowAttribute(hwnd, 19, ref on, sizeof(int)); // pre-20H1 builds
+            const uint NoSize = 0x1, NoMove = 0x2, NoZOrder = 0x4, NoActivate = 0x10, FrameChanged = 0x20, NoOwnerZOrder = 0x200;
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, NoSize | NoMove | NoZOrder | NoActivate | FrameChanged | NoOwnerZOrder);
         }
         catch
         {

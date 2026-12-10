@@ -16,6 +16,7 @@ A small Windows app (C# / .NET 10 WPF) that saves your whole set of Claude Code 
 | **Tools on every row** | One **Tools** button per row opens the project's folder, VS Code, GitHub page, Remotion Studio or dev server, showing only what applies. A running Studio or dev server is offered in your browser instead of a second copy. | [Tools](#tools-open-a-projects-folder-editor-github-page-or-dev-server) |
 | **Uncommitted changes badge** | Rows whose project has uncommitted or unpushed git work are marked, with the details on hover. Checked in the background, so the list never waits. | [Uncommitted changes badge](#uncommitted-changes-badge) |
 | **Built-in help** | A **?** button next to Settings (or F1) explains each tab and how to use it, opening on the tab you're on. | [Using Stowdeck](#using-stowdeck) |
+| **Light and dark mode** | Follows Windows' light or dark app mode, or pick Light or Dark. The sun/moon button at the top switches in one click. | [Light and dark mode](#light-and-dark-mode) |
 | **Windows integration** | PowerShell windows or Windows Terminal tabs, Start with Windows (in the tray), a Start menu shortcut. | [Settings](#settings) |
 | **Version footer** | Shows the build, warns when your clone has newer app changes than your installed copy, and checks the .NET runtime. | [Reading the version footer](#reading-the-version-footer) |
 | **Command line and skill** | List running, recent and saved sessions or save a snapshot from a terminal, or just ask Claude Code. | [Command line](#command-line), [Claude Code skill](#claude-code-skill) |
@@ -318,18 +319,27 @@ Some repositories get no badge, and are looked at again only every ten minutes:
 ### Settings
 
 1. Click the gear button at the top right.
-2. Choose how sessions open under **Open sessions in**. This applies to **Open**, **Reopen selected**, **Restore**, **New session**, reopened terminals, and **Remotion Studio** and **Dev server** in the Tools menu.
+2. Under **Theme**, choose **System**, **Light** or **Dark** (see [Light and dark mode](#light-and-dark-mode)).
+3. Choose how sessions open under **Open sessions in**. This applies to **Open**, **Reopen selected**, **Restore**, **New session**, reopened terminals, and **Remotion Studio** and **Dev server** in the Tools menu.
    - **PowerShell window** (the default): each session opens in its own Windows PowerShell window.
    - **Windows Terminal tab:** sessions open as tabs in a Windows Terminal window. This option is greyed out if Terminal isn't installed.
-3. Optionally, tick **Start with Windows**. Stowdeck then starts in the system tray when you sign in. Click the tray icon to open it, or right-click it and choose **Exit**. It's off by default.
-4. Optionally, tick **Start menu shortcut** to add Stowdeck to your Start menu. The installer already does this.
-5. Click **Close**. Changes take effect immediately, so there's no Save button.
+4. Optionally, tick **Start with Windows**. Stowdeck then starts in the system tray when you sign in. Click the tray icon to open it, or right-click it and choose **Exit**. It's off by default.
+5. Optionally, tick **Start menu shortcut** to add Stowdeck to your Start menu. The installer already does this.
+6. Click **Close**. Changes take effect immediately, so there's no Save button.
 
 **Running from** shows which copy of the app you're using. **Start with Windows** and **Start menu shortcut** point at that copy. If it says Start with Windows "currently starts a different copy", untick and tick the box to point it at this one.
 
 If you're running a copy that wasn't installed, such as the build folder, Settings shows a **This copy isn't installed** notice at the top. Click **Open repo folder** and double-click **install.cmd** there.
 
 Starting Stowdeck while it's already open brings the existing window forward, including from the tray.
+
+### Light and dark mode
+
+- **System** (the default) follows Windows' app mode (**Settings > Personalisation > Colours > Choose your app mode**), and switches as soon as you change it in Windows.
+- **Light** or **Dark** keeps Stowdeck in that mode whatever Windows uses. Choose it under **Theme** in Settings.
+- **The sun/moon button** at the top right of the main window, next to **?**, switches between light and dark in one click: a sun in dark mode, a moon in light mode, and the tooltip says which mode it switches to. A click sets **Light** or **Dark**, so Stowdeck stops following Windows until you choose **System** again in Settings.
+- Your choice is kept in `settings.json` (see [Settings file](#settings-file)) and applies from the next start too.
+- Everything follows the theme: every window and dialog, the title bars, lists, badges, search highlights, tooltips, menus, the tray icon's menu and the footer. Both themes keep text at a contrast of at least 4.5:1 (WCAG AA), and keyboard focus shows as an orange ring, rows included.
 
 ### Reading the version footer
 
@@ -516,7 +526,7 @@ To remove it: delete the entry from `claude_desktop_config.json`, or run `claude
 
 ### Settings file
 
-`%APPDATA%\Stowdeck\settings.json` stores **Open sessions in** and the optional `sourceRepo`. Your session names are in `%APPDATA%\Stowdeck\nicknames.json`. Start with Windows is a per-user entry under `HKCU\…\CurrentVersion\Run`, and the Start menu shortcut is `Stowdeck.lnk` in your own Start menu folder. Neither is stored in the settings file.
+`%APPDATA%\Stowdeck\settings.json` stores **Open sessions in**, **Theme** (`System`, `Light` or `Dark`) and the optional `sourceRepo`. Your session names are in `%APPDATA%\Stowdeck\nicknames.json`. Start with Windows is a per-user entry under `HKCU\…\CurrentVersion\Run`, and the Start menu shortcut is `Stowdeck.lnk` in your own Start menu folder. Neither is stored in the settings file.
 
 ### How it works
 

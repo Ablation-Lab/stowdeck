@@ -1,0 +1,26 @@
+<!-- Dark theme. The same keys as the other theme file; Theme.cs swaps one for the other. Every text colour is at least
+     4.5:1 against the backgrounds it sits on (checked by ThemeTests). -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="Bg" Color="#1B1C1F"/>              <!-- window background -->
+    <SolidColorBrush x:Key="Panel" Color="#232428"/>           <!-- lists, text boxes -->
+    <SolidColorBrush x:Key="Raised" Color="#2C2E33"/>          <!-- buttons, tooltips, menus, the checked tab -->
+    <SolidColorBrush x:Key="Hover" Color="#33363C"/>           <!-- under the mouse -->
+    <SolidColorBrush x:Key="Selected" Color="#2B3442"/>        <!-- selected row -->
+    <SolidColorBrush x:Key="Border" Color="#3A3D44"/>          <!-- outlines -->
+    <SolidColorBrush x:Key="Text" Color="#E4E5E7"/>            <!-- main text -->
+    <SolidColorBrush x:Key="Muted" Color="#AEB2BA"/>           <!-- secondary text -->
+    <SolidColorBrush x:Key="Faint" Color="#9CA1AA"/>           <!-- tertiary text: IDs, the footer, hints -->
+    <SolidColorBrush x:Key="Accent" Color="#D98A6A"/>          <!-- primary button, focus rings, ticks -->
+    <SolidColorBrush x:Key="AccentText" Color="#1B1C1F"/>      <!-- text on Accent, Warn, Note and Good fills -->
+    <SolidColorBrush x:Key="Warn" Color="#E88787"/>            <!-- errors, "folder missing", out-of-date footer -->
+    <SolidColorBrush x:Key="Note" Color="#C9B37E"/>            <!-- notes, the git badge -->
+    <SolidColorBrush x:Key="Good" Color="#7FB685"/>            <!-- "running" badge -->
+    <SolidColorBrush x:Key="SearchHit" Color="#D98A6A"/>       <!-- search highlight -->
+    <SolidColorBrush x:Key="SearchHitText" Color="#1B1C1F"/>   <!-- text on the search highlight -->
+    <SolidColorBrush x:Key="StatusWorking" Color="#E5B567"/>   <!-- Current tab: working -->
+    <SolidColorBrush x:Key="StatusWaiting" Color="#7AA7E0"/>   <!-- needs input; agents on Terminals -->
+    <SolidColorBrush x:Key="StatusIdle" Color="#7FB685"/>      <!-- idle -->
+    <SolidColorBrush x:Key="StatusOther" Color="#9CA1AA"/>     <!-- other states -->
+    <SolidColorBrush x:Key="StatusUnmatched" Color="#E88787"/> <!-- unmatched -->
+</ResourceDictionary>

@@ -36,6 +36,8 @@ public sealed class TerminalRow : Observable
     public string UptimeText => _session.StartedAt is { } s ? "up " + Fmt.Duration(DateTimeOffset.Now - s) : "";
     public string TypeText => _session.Type;
     public Brush TypeBrush => _session.Type switch { "agent" => Brushes2.Waiting, "program" => Brushes2.Working, _ => Brushes2.Other };
+    /// <summary>After a light/dark switch: the type colour comes from the new palette.</summary>
+    public void RefreshTheme() => Raise(nameof(TypeBrush));
     public bool CanSave => _session.Folder != null;
 
     public string Tooltip

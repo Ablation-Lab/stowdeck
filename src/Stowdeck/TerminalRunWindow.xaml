@@ -58,7 +58,7 @@
                             </ItemsControl>
                             <TextBox Text="{Binding CommandText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Margin="0,6,0,0"
                                      FontFamily="Cascadia Mono, Consolas" FontSize="12" AutomationProperties.Name="Command that will run"/>
-                            <TextBlock Text="{Binding WarningText}" Foreground="{StaticResource Warn}" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,0"
+                            <TextBlock Text="{Binding WarningText}" Foreground="{DynamicResource Warn}" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,0"
                                        Visibility="{Binding WarningVisibility}"/>
                             <TextBlock Text="{Binding ProblemText}" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,5,0,0"
                                        Visibility="{Binding ProblemVisibility}"/>
