@@ -29,14 +29,32 @@ Used this app under its old name? Your settings and snapshots move over by thems
 
 You need Windows 10 or 11 (64-bit). No admin rights are needed.
 
-**Install from the release** (quickest; no .NET needed)
-1. Download `Stowdeck.exe` from the [latest release](https://github.com/Ablation-Lab/stowdeck/releases/latest). It's a self-contained Windows x64 exe, with .NET built in. The release page lists its SHA-256 if you want to check the download.
-2. Create the folder `%LOCALAPPDATA%\Programs\Stowdeck`, move `Stowdeck.exe` into it and run it. That's where the Claude Code skill and plugin look for it. The exe isn't code-signed, so Windows SmartScreen may warn the first time: choose **More info**, then **Run anyway**.
-3. Optionally, add it to the Start menu: in that folder, run `Stowdeck.exe --install-shortcut`.
+### Download
 
-Settings will say this copy wasn't installed by `install.cmd`; that's expected for the release, and you can ignore it. To update, close Stowdeck (tray icon > **Exit**), then replace the exe with the one from a newer release. The version footer doesn't check for new releases.
+The [latest release](https://github.com/Ablation-Lab/stowdeck/releases/latest) offers the same app in three ways. None of them needs .NET installed: it's built in.
 
-**Or build from source** (needs the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0))
+- **`Stowdeck-<version>-setup.exe`, the installer: the one for most people.**
+  - It installs Stowdeck for you only, with no admin password, into `%LOCALAPPDATA%\Programs\Stowdeck`. That's the folder `install.cmd` uses, so it upgrades a copy installed that way in place.
+  - It adds a Start menu shortcut, a desktop shortcut if you tick it, and an entry in **Settings > Apps** to uninstall it. At the end you can start Stowdeck straight away.
+  - To update, run the newer installer. Close Stowdeck first (tray icon > **Exit**): setup won't run while it's open. Start with Windows keeps working.
+  - Uninstalling removes the app, its shortcuts and its Start with Windows entry, and keeps your settings, session names and snapshots in `%APPDATA%\Stowdeck`.
+- **`Stowdeck-<version>-portable.zip`, to run it without installing.**
+  - Unblock the zip first (right-click it > **Properties** > tick **Unblock**), unzip it, then double-click `Stowdeck.exe`.
+  - `README-portable.txt` inside explains where your data is kept and how to update and remove it.
+- **`Stowdeck.exe`, the single exe.**
+  - The same self-contained file on its own. Put it in `%LOCALAPPDATA%\Programs\Stowdeck` (create the folder) and run it.
+  - To add a Start menu shortcut, run `Stowdeck.exe --install-shortcut` in that folder.
+
+All three keep their data in `%APPDATA%\Stowdeck`, and only one copy of Stowdeck runs at a time. The Claude Code plugin and skill look for the app in `%LOCALAPPDATA%\Programs\Stowdeck`, where the installer puts it.
+
+**SmartScreen:** the downloads aren't code-signed, so the first time you run one, Windows SmartScreen may say "Windows protected your PC". Choose **More info**, then **Run anyway**. The release page lists each file's SHA-256 if you want to check your download.
+
+With the zip or the single exe, Settings says the copy isn't installed. That's expected, and you can ignore it. To update either one, close Stowdeck (tray icon > **Exit**), then replace the exe with the newer one. The version footer doesn't check for new releases.
+
+### Or build from source
+
+Building from source needs the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+
 1. Get this repository onto your PC, for example with `git clone`.
 2. In the repository folder, double-click **install.cmd**.
 3. If Stowdeck is already running, you're asked whether to close it. It's closed cleanly, never killed, and the install carries on.
@@ -66,7 +84,7 @@ Settings will say this copy wasn't installed by `install.cmd`; that's expected f
 4. Delete the skill folder, `%USERPROFILE%\.claude\skills\stowdeck`.
 5. Optionally, delete `%APPDATA%\Stowdeck`, which holds your snapshots, session names, settings, logs and cache (the `cache` folder holds Microsoft's .NET release information for the footer).
 
-**Developing:** run `dotnet build`, then `dotnet test`. The development build is at `src\Stowdeck\bin\Debug\net10.0-windows\win-x64\Stowdeck.exe`. For everyday use, install it with `install.cmd`. You can also run `install.ps1` directly (`powershell -ExecutionPolicy Bypass -File install.ps1`). Without `-Interactive` it doesn't prompt; it stops with a message if Stowdeck is running.
+**Developing:** run `dotnet build`, then `dotnet test`. The development build is at `src\Stowdeck\bin\Debug\net10.0-windows\win-x64\Stowdeck.exe`. For everyday use, install it with `install.cmd`. You can also run `install.ps1` directly (`powershell -ExecutionPolicy Bypass -File install.ps1`). Without `-Interactive` it doesn't prompt; it stops with a message if Stowdeck is running. To build the three release downloads (installer, portable zip and single exe) into `installer\out`, run `powershell -ExecutionPolicy Bypass -File installer\build.ps1` on a clean working tree; it needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) and prints each file's size and SHA-256.
 
 ## Using Stowdeck
 

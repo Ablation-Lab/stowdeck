@@ -47,7 +47,7 @@ Stowdeck has no server, account or telemetry, and collects nothing. Everything a
 
 ## Install
 
-1. Install the Stowdeck app (2.0.0 or later): download `Stowdeck.exe` from the [latest release](https://github.com/Ablation-Lab/stowdeck/releases/latest), put it in `%LOCALAPPDATA%\Programs\Stowdeck` (create the folder) and run it once. That's where the plugin looks for it. It's a self-contained Windows x64 exe, so you don't need .NET installed. It isn't code-signed, so Windows SmartScreen may warn the first time: choose **More info**, then **Run anyway**.
+1. Install the Stowdeck app (2.0.0 or later), for example with the installer: see [Download](#download) below. The plugin looks for it in `%LOCALAPPDATA%\Programs\Stowdeck`.
 
    Or build it from source: run `install.cmd -NoSkill` in a clone of the [repository](https://github.com/Ablation-Lab/stowdeck). It needs the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). `-NoSkill` skips the separate copy of the skill, which the plugin already includes, so Claude Code doesn't load it twice.
 2. In Claude Code (2.1.275 or later), add the marketplace and install the plugin in one step:
@@ -61,13 +61,23 @@ Stowdeck has no server, account or telemetry, and collects nothing. Everything a
 
 A full walkthrough is in "Claude Code plugin" in the main [README](https://github.com/Ablation-Lab/stowdeck#claude-code-plugin).
 
+## Download
+
+The [latest release](https://github.com/Ablation-Lab/stowdeck/releases/latest) offers the Stowdeck app in three ways, all with .NET built in:
+
+- **`Stowdeck-<version>-setup.exe`, the installer: the one for most people.** It installs Stowdeck for you only, with no admin password, into `%LOCALAPPDATA%\Programs\Stowdeck`, where the plugin looks for it. You get a Start menu shortcut and an entry in **Settings > Apps** to uninstall it. Uninstalling keeps your settings and snapshots.
+- **`Stowdeck-<version>-portable.zip`, to run it without installing.** Unblock the zip (right-click > **Properties** > **Unblock**), then unzip it into `%LOCALAPPDATA%\Programs\Stowdeck` so the plugin finds it, and run `Stowdeck.exe`. `README-portable.txt` inside explains the rest.
+- **`Stowdeck.exe`, the single exe.** Put it in `%LOCALAPPDATA%\Programs\Stowdeck` (create the folder) and run it once.
+
+**SmartScreen:** the downloads aren't code-signed, so the first time you run one, Windows SmartScreen may say "Windows protected your PC". Choose **More info**, then **Run anyway**.
+
 ## Troubleshooting
 
-- **Exit code 3** means Stowdeck isn't installed, or the helper can't find it. Download `Stowdeck.exe` from the [latest release](https://github.com/Ablation-Lab/stowdeck/releases/latest) into `%LOCALAPPDATA%\Programs\Stowdeck`, or run `install.cmd -NoSkill` from the repository. If you put it in another folder, add that folder to your `PATH`. The plugin needs the app at version 2.0.0 or later.
+- **Exit code 3** means Stowdeck isn't installed, or the helper can't find it. Install it from the [latest release](https://github.com/Ablation-Lab/stowdeck/releases/latest) (see [Download](#download)), or run `install.cmd -NoSkill` from the repository. If you put it in another folder, add that folder to your `PATH`. The plugin needs the app at version 2.0.0 or later.
 
 ## For reviewers
 
-Download: [Stowdeck.exe, v2.0.0](https://github.com/Ablation-Lab/stowdeck/releases/download/v2.0.0/Stowdeck.exe) (Windows 10 or 11, x64, self-contained, so no .NET install is needed; the SHA-256 is on the [release page](https://github.com/Ablation-Lab/stowdeck/releases/tag/v2.0.0)).
+Download: the installer, portable zip or single exe from the [latest release](https://github.com/Ablation-Lab/stowdeck/releases/latest) (Windows 10 or 11, x64, self-contained, so no .NET install is needed; each file's SHA-256 is on the release page). See [Download](#download).
 
 To see it working:
 
