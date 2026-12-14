@@ -363,9 +363,9 @@ Starting Stowdeck while it's already open brings the existing window forward, in
 
 The bottom of the **Current** tab shows a line like this:
 
-`Auto-refreshes every 10 s · v2.1.0 · build efdb1f5 · 9 Dec 2026 · .NET 10.0.16 (installed 10.0.16)`
+`Auto-refreshes every 10 s · v2.2.0 · build d51f86f · 14 Dec 2026 · .NET 10.0.16 (installed 10.0.16)`
 
-- **App part** (`v2.1.0 · build efdb1f5 · 9 Dec 2026`): the app's version, the commit it was built from, and the build date. A `+` after the commit means the build had uncommitted changes.
+- **App part** (`v2.2.0 · build d51f86f · 14 Dec 2026`): the app's version, the commit it was built from, and the build date. A `+` after the commit means the build had uncommitted changes.
   - **Grey:** up to date, or the check couldn't run.
   - **Red with "update available":** your local clone has newer commits to the app than this copy was built from, typically right after a `git pull`. Hover to see how many, and where: "Double-click install.cmd in … to update". It never checks GitHub, so it can't tell you about changes you haven't pulled.
 - **Runtime part** (`.NET 10.0.16 (installed 10.0.16)`): the .NET version the app is actually running on, then the newest Windows Desktop Runtime of that version installed on the PC (what Stowdeck needs; it starts on that one next time). A self-contained copy says *self-contained* instead. Hover for details:
@@ -440,7 +440,7 @@ The `plugin` folder is a Claude Code plugin. It bundles the [skill](#claude-code
 The listing commands leave out untitled sessions in temp folders (short throwaway runs) and say how many they hid. Add `all` to include them, for example `/stowdeck:recent 3 all`.
 
 **Install the plugin**
-1. Install Stowdeck 2.0.0 or later with `install.cmd` (see [Install / Update](#install--update)). Earlier versions, under the app's old name, aren't found by the plugin (see [The name](#the-name)).
+1. Install Stowdeck 2.0.0 or later, with the installer from [Download](#download) or with `install.cmd` (see [Install / Update](#install--update)). Earlier versions, under the app's old name, aren't found by the plugin (see [The name](#the-name)).
 2. In Claude Code, add the marketplace. From your clone:
    ```text
    /plugin marketplace add C:\path\to\stowdeck
@@ -492,7 +492,7 @@ You can also just ask, as with the skill: "which sessions are waiting for me?" o
 Results are plain text with titles, names, folders, times, statuses and session IDs, never what was said in a conversation. The two list tools leave out untitled sessions in temp folders (short throwaway runs) and say how many they hid, unless `include_temp` is true.
 
 **Install it in Claude Desktop**
-1. Install Stowdeck 2.0.0 or later with `install.cmd`.
+1. Install Stowdeck 2.0.0 or later, with the installer from [Download](#download) or with `install.cmd`.
 2. In Claude Desktop, open **Settings** > **Developer** > **Edit Config**. This opens `%APPDATA%\Claude\claude_desktop_config.json` (create it if it doesn't exist).
 3. Add Stowdeck under `mcpServers`, with your user name in the path. If the file already has other servers, add this entry next to them:
    ```json
@@ -508,7 +508,7 @@ Results are plain text with titles, names, folders, times, statuses and session 
 4. Save the file and restart Claude Desktop. **stowdeck** then appears in the connectors (tools) menu of a new chat.
 
 **Install it in Claude Code**
-1. Install Stowdeck 2.0.0 or later with `install.cmd`.
+1. Install Stowdeck 2.0.0 or later, with the installer from [Download](#download) or with `install.cmd`.
 2. In PowerShell, add it for all your projects:
    ```powershell
    claude mcp add --scope user stowdeck -- "$env:LOCALAPPDATA\Programs\Stowdeck\Stowdeck.exe" --mcp
