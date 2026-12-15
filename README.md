@@ -1,5 +1,43 @@
 A small Windows app (C# / .NET 10 WPF) that saves your whole set of Claude Code sessions as a snapshot and restores it in one click, each in its own PowerShell window or Windows Terminal tab, resuming the same conversation. It shows your recent sessions and the ones running now, and has a Terminals tab for your other terminal windows (other CLI agents, dev servers, plain shells), so they can go in a snapshot too. It comes with a Claude Code plugin: a skill and commands Claude can use itself to list your sessions, save a snapshot and open the app.
 
+## A quick look
+
+<p align="center">
+  <a href="docs/screenshots/snapshots.png"><img src="docs/screenshots/snapshots.png" alt="The Snapshots tab: a list of saved snapshots on the left, and the selected snapshot's sessions on the right, each with its name, last message, running and uncommitted-changes badges, folder, and Tools and Open buttons. Restore is at the bottom right." width="100%"></a>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/recent-light.png"><img src="docs/screenshots/recent-light.png" alt="The Recent tab in light mode: a search box, 24 hours, 3 days, 7 days and 30 days buttons, and a list of sessions with tick boxes, badges, folders, dates and session IDs"></a><br>
+      <sub><b>Recent</b>, in light mode: sessions from the last 24 hours to 30 days, ready to tick and reopen.</sub><br><br>
+      <a href="docs/screenshots/terminals.png"><img src="docs/screenshots/terminals.png" alt="The Terminals tab listing one PowerShell terminal running npm run dev, with its folder and uptime"></a><br>
+      <sub><b>Terminals</b>: your other terminal sessions, such as a dev server, which can go in a snapshot too.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/current-search.png"><img src="docs/screenshots/current-search.png" alt="The Current tab with a search for shop: one of 13 running sessions matches, with shop highlighted in its folder name"></a><br>
+      <sub><b>Current</b>, with search: the sessions running now, filtered as you type, with the match highlighted.</sub><br><br>
+      <a href="docs/screenshots/recent-search.png"><img src="docs/screenshots/recent-search.png" alt="The Recent tab with the same search: one of 192 sessions matches"></a><br>
+      <sub><b>Recent</b>, with search: the same filter across past sessions.</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="60%" valign="top">
+      <a href="docs/screenshots/help.png"><img src="docs/screenshots/help.png" alt="The Stowdeck help window, open on Getting started"></a><br>
+      <sub><b>Help</b>: the <b>?</b> button or F1 explains each tab.</sub>
+    </td>
+    <td width="40%" valign="top">
+      <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" alt="The Settings window: theme, PowerShell window or Windows Terminal tab, Start with Windows and Start menu shortcut"></a><br>
+      <sub><b>Settings</b>: theme, where sessions open, Start with Windows and the Start menu shortcut.</sub>
+    </td>
+  </tr>
+</table>
+
+The session names, messages and folders in these screenshots are made-up examples.
+
 ## What it does
 
 | Feature | What you get | Where |
