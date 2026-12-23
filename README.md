@@ -3,35 +3,40 @@ A small Windows app (C# / .NET 10 WPF) that keeps your Claude Code sessions in n
 ## A quick look
 
 <p align="center">
-  <a href="docs/screenshots/snapshots.png"><img src="docs/screenshots/snapshots.png" alt="The Snapshots tab: a list of saved snapshots on the left, and the selected snapshot's sessions on the right, each with its name, last message, running and uncommitted-changes badges, folder, and Tools and Open buttons. Restore is at the bottom right." width="100%"></a>
+  <a href="docs/screenshots/current.png"><img src="docs/screenshots/current.png" alt="The Current tab: two coloured groups, Apps and Research. Each session shows its name, last message, folder, model, effort, context in use and status, with a Show or Open button. New session, New group and Save snapshot are at the bottom right." width="100%"></a><br>
+  <sub><b>Current</b>: the sessions running now, and everything in your named, coloured groups, open or closed.</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/recent-light.png"><img src="docs/screenshots/recent-light.png" alt="The Recent tab in light mode: a search box, 24 hours, 3 days, 7 days and 30 days buttons, and a list of sessions with tick boxes, badges, folders, dates and session IDs"></a><br>
-      <sub><b>Recent</b>, in light mode: sessions from the last 24 hours to 30 days, ready to tick and reopen.</sub><br><br>
-      <a href="docs/screenshots/terminals.png"><img src="docs/screenshots/terminals.png" alt="The Terminals tab listing one PowerShell terminal running npm run dev, with its folder and uptime"></a><br>
-      <sub><b>Terminals</b>: your other terminal sessions, such as a dev server, which can go in a snapshot too.</sub>
+      <a href="docs/screenshots/snapshots.png"><img src="docs/screenshots/snapshots.png" alt="The Snapshots tab: four saved snapshots on the left, and the selected snapshot's sessions on the right, in the same groups, with a Show or Open button for each and Open 1 closed at the bottom right"></a><br>
+      <sub><b>Snapshots</b>: save a set of sessions and open the closed ones again in one click.</sub><br><br>
+      <a href="docs/screenshots/terminals.png"><img src="docs/screenshots/terminals.png" alt="The Terminals tab: a PowerShell window running a server, one at the prompt and a Codex CLI session, each with its folder and how long it has been open"></a><br>
+      <sub><b>Terminals</b>: other agents, dev servers and shells, which can go in a group or a snapshot too.</sub>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/current-search.png"><img src="docs/screenshots/current-search.png" alt="The Current tab with a search for shop: one of 13 running sessions matches, with shop highlighted in its folder name"></a><br>
-      <sub><b>Current</b>, with search: the sessions running now, filtered as you type, with the match highlighted.</sub><br><br>
-      <a href="docs/screenshots/recent-search.png"><img src="docs/screenshots/recent-search.png" alt="The Recent tab with the same search: one of 192 sessions matches"></a><br>
-      <sub><b>Recent</b>, with search: the same filter across past sessions.</sub>
+      <a href="docs/screenshots/recent-light.png"><img src="docs/screenshots/recent-light.png" alt="The Recent tab in light mode: a search box, 24 hours, 3 days, 7 days and 30 days buttons, and a list of sessions with tick boxes, folders, models and when each was last used"></a><br>
+      <sub><b>Recent</b>, in light mode: sessions from the last 24 hours to 30 days, ready to tick and open.</sub><br><br>
+      <a href="docs/screenshots/current-search.png"><img src="docs/screenshots/current-search.png" alt="The Current tab with a search for weather: one of 11 rows matches, a session with weather highlighted in its name and folder"></a><br>
+      <sub><b>Search</b>: Current, Recent and Snapshots filter as you type, with the match highlighted.</sub>
     </td>
   </tr>
 </table>
 
 <table>
   <tr>
-    <td width="60%" valign="top">
-      <a href="docs/screenshots/help.png"><img src="docs/screenshots/help.png" alt="The Stowdeck help window, open on Getting started"></a><br>
+    <td width="33%" valign="top">
+      <a href="docs/screenshots/new-group.png"><img src="docs/screenshots/new-group.png" alt="The New group box: a name, six colours, a list of sessions to tick and an option to add new sessions from the same folders"></a><br>
+      <sub><b>New group</b>: a name, a colour and which sessions belong.</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/screenshots/help.png"><img src="docs/screenshots/help.png" alt="The Stowdeck help window, open on Groups"></a><br>
       <sub><b>Help</b>: the <b>?</b> button or F1 explains each tab.</sub>
     </td>
-    <td width="40%" valign="top">
-      <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" alt="The Settings window: theme, PowerShell window or Windows Terminal tab, Start with Windows and Start menu shortcut"></a><br>
-      <sub><b>Settings</b>: theme, where sessions open, Start with Windows and the Start menu shortcut.</sub>
+    <td width="33%" valign="top">
+      <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" alt="Part of the Settings window: the theme, and whether sessions open in PowerShell windows or Windows Terminal tabs"></a><br>
+      <sub><b>Settings</b>: the theme and where sessions open, among others.</sub>
     </td>
   </tr>
 </table>
