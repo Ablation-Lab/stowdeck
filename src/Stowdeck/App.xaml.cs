@@ -53,7 +53,7 @@ public partial class App : Application
     /// </summary>
     private static void TakeOverFromOldName()
     {
-        if (Environment.GetEnvironmentVariable(Services.RenameMigration.SkipVariable) == "1") return;
+        if (Environment.GetEnvironmentVariable(Services.RenameMigration.SkipVariable) == "1" || Services.AppPaths.CustomDataDir != null) return;
         try
         {
             foreach (var change in new Services.WindowsIntegration().TakeOverFromOldName(Services.WindowsIntegration.ExePath))

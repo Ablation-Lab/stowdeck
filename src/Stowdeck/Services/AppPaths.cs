@@ -9,5 +9,18 @@ public static class AppPaths
 
     public static string AppData => Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
 
-    public static string DataDir => Path.Combine(AppData, DataFolderName);
+    /// <summary>
+    /// For trying a build without touching your own data: a full path to use instead of %APPDATA%\Stowdeck. The move
+    /// from the app's old name is skipped while it's set, so nothing else in %APPDATA% is read or changed either.
+    /// </summary>
+    public const string DataDirVariable = "STOWDECK_DATA_DIR";
+
+    /// <summary>The unit tests point this at a temporary folder.</summary>
+    internal static string? DataDirOverride { get; set; }
+
+    /// <summary>The folder given by <see cref="DataDirVariable"/> (only a full path counts), or null.</summary>
+    internal static string? CustomDataDir =>
+        DataDirOverride ?? (Environment.GetEnvironmentVariable(DataDirVariable) is { Length: > 0 } dir && Path.IsPathFullyQualified(dir) ? dir : null);
+
+    public static string DataDir => CustomDataDir ?? Path.Combine(AppData, DataFolderName);
 }

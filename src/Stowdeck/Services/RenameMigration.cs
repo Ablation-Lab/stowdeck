@@ -32,6 +32,7 @@ public static class RenameMigration
     {
         if (Environment.GetEnvironmentVariable(SkipVariable) == "1")
             return new Result(Outcome.NothingToMove, "skipped (" + SkipVariable + ")");
+        if (AppPaths.CustomDataDir != null) return new Result(Outcome.NothingToMove, "skipped (" + AppPaths.DataDirVariable + ")");
         var result = MoveDataFolder(AppPaths.AppData, oldAppRunning: () => OldAppProcessIds().Count > 0);
         if (result.Outcome is not (Outcome.NothingToMove or Outcome.AlreadyMoved))
             LaunchGuard.LogEvent("APP", "rename: " + result.Message);
