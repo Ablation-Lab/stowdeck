@@ -15,7 +15,9 @@ public partial class MainWindow
     private async void RowButton_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        if (sender is FrameworkElement { DataContext: { } row }) await RowActionAsync(row);
+        if (sender is not FrameworkElement { DataContext: { } row }) return;
+        if (row is CurrentRow { FileGone: true } gone) RemoveFromGroup(gone); // only the button that says Remove, never Enter or a double-click
+        else await RowActionAsync(row);
     }
 
     /// <summary>What the row's button, Enter and a double-click all do.</summary>
@@ -28,8 +30,10 @@ public partial class MainWindow
         var (pid, id) = (row.Pid, row.NameableSessionId);
         try
         {
+            bool terminal = row is TerminalRow or GroupTerminalRow;
             var (running, window) = await Task.Run(() =>
             {
+                if (terminal) return (true, pid is { } root ? WindowFinder.Find(root) : null);
                 var now = _scanner.Scan();
                 // This row's own process if it's still that session (a second copy has another), else wherever it runs now.
                 var match = now.FirstOrDefault(r => r.Pid == pid && (id == null || Same(r.SessionId, id))) ?? (id == null ? null : now.FirstOrDefault(r => Same(r.SessionId, id)));
@@ -40,7 +44,7 @@ public partial class MainWindow
             else
             {
                 SetAllStatus(ShowText.NotShownStatus(label));
-                MessageBox.Show(this, ShowText.NotShown(label, running, _launchGrace.IsPending(id)), "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Information);
+                Ask(ShowText.NotShown(label, running, _launchGrace.IsPending(id)));
             }
         }
         catch (Exception ex)
@@ -64,8 +68,8 @@ internal static class ShowText
 
     public static string NotShownStatus(string label) => $"Couldn't find the window for “{label}”";
 
-    public static string NotShown(string label, bool running, bool justOpened) =>
-        justOpened ? $"“{label}” is still starting, so its window can't be found yet. Try again in a few seconds."
-        : !running ? $"“{label}” isn't running any more, so there's no window to show."
-        : $"Couldn't find the window for “{label}”.\n\nIt's still running, but not in a PowerShell window or Windows Terminal tab that Stowdeck can recognise. It may be in an editor's built-in terminal, or hidden.\n\nNothing was opened.";
+    public static Message NotShown(string label, bool running, bool justOpened) =>
+        justOpened ? Message.Note("Its window isn't there yet", $"“{label}” is still starting. Try again in a few seconds.")
+        : !running ? Message.Note("It isn't running any more", $"“{label}” has closed, so there's no window to show.")
+        : Message.Note("Couldn't find its window", $"“{label}” is still running, but not in a PowerShell window or Windows Terminal tab that Stowdeck can recognise. It may be hidden, or in an editor's built-in terminal.\n\nNothing was opened.");
 }

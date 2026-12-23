@@ -19,7 +19,7 @@ public partial class TerminalRunWindow : Window
     /// <summary>What to open once the user confirms (only the ticked terminals, each with its chosen command).</summary>
     public List<LaunchItem> Items { get; } = new();
 
-    public TerminalRunWindow(IReadOnlyList<TerminalPlan> plans, int claudeCount, string confirmText)
+    public TerminalRunWindow(IReadOnlyList<TerminalPlan> plans, int claudeCount, string confirmText, string from = "this snapshot")
     {
         InitializeComponent();
         _claudeCount = claudeCount;
@@ -28,7 +28,7 @@ public partial class TerminalRunWindow : Window
         List.ItemsSource = _rows;
         if (claudeCount > 0)
         {
-            ClaudeText.Text = $"{claudeCount} Claude Code session{(claudeCount == 1 ? "" : "s")} from this snapshot will reopen as well.";
+            ClaudeText.Text = $"{claudeCount} Claude Code session{(claudeCount == 1 ? "" : "s")} from {from} will open as well.";
             ClaudeText.Visibility = Visibility.Visible;
         }
         OpenButton.Content = confirmText;

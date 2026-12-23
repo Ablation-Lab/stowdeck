@@ -23,4 +23,10 @@
     <SolidColorBrush x:Key="StatusIdle" Color="#5A6069"/>      <!-- idle: a hollow ring -->
     <SolidColorBrush x:Key="StatusOther" Color="#5A6069"/>     <!-- other states -->
     <SolidColorBrush x:Key="StatusUnmatched" Color="#B3261E"/> <!-- unmatched -->
+    <SolidColorBrush x:Key="GroupTeal" Color="#2F8F85"/>     <!-- group colour -->
+    <SolidColorBrush x:Key="GroupViolet" Color="#7C5FC4"/>   <!-- group colour -->
+    <SolidColorBrush x:Key="GroupPink" Color="#B4568A"/>     <!-- group colour -->
+    <SolidColorBrush x:Key="GroupOlive" Color="#737C2E"/>    <!-- group colour -->
+    <SolidColorBrush x:Key="GroupBronze" Color="#94683A"/>   <!-- group colour -->
+    <SolidColorBrush x:Key="GroupSlate" Color="#6B7687"/>    <!-- group colour -->
 </ResourceDictionary>

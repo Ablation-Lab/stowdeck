@@ -88,9 +88,13 @@ public sealed class SnapshotSession
 /// A terminal session saved in a snapshot. Reopening it opens a shell in <see cref="ProjectDir"/> and, only after
 /// the user confirms the exact text, runs <see cref="CommandLine"/> again.
 /// </summary>
-public sealed class SnapshotTerminal
+public sealed class SnapshotTerminal : IKeptEntry
 {
     public const string TerminalKind = "terminal";
+
+    /// <summary>In a group: only an entry marked as a terminal, with a folder, is used.</summary>
+    bool IKeptEntry.Accept(HashSet<string> seen) => Kind == TerminalKind && !string.IsNullOrWhiteSpace(ProjectDir);
+
     /// <summary>"terminal": marks the entry in the file. An entry without it is ignored, never assumed to be one.</summary>
     public string? Kind { get; set; }
     /// <summary>"agent" (a recognised CLI agent), "program" (some other command) or "shell" (an idle shell).</summary>

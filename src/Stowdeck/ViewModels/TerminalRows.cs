@@ -6,7 +6,7 @@ using Stowdeck.Services;
 namespace Stowdeck.ViewModels;
 
 /// <summary>A row on the "Terminals" tab: a terminal session that isn't Claude Code. Updated in place on refresh.</summary>
-public sealed class TerminalRow : Observable
+public sealed class TerminalRow : Observable, IOpenableRow
 {
     private TerminalSession _session;
     private bool _isChecked;
@@ -35,9 +35,26 @@ public sealed class TerminalRow : Observable
     public string CommandTooltip => _session.CommandLine ?? "No program is running: the shell is at its prompt.";
     public string UptimeText => _session.StartedAt is { } s ? "up " + Fmt.Duration(DateTimeOffset.Now - s) : "";
     public string TypeText => _session.Type;
-    public Brush TypeBrush => _session.Type switch { "agent" => Brushes2.Waiting, "program" => Brushes2.Working, _ => Brushes2.Other };
-    /// <summary>After a light/dark switch: the type colour comes from the new palette.</summary>
-    public void RefreshTheme() => Raise(nameof(TypeBrush));
+
+    /// <summary>The group it's in, shown beside its name (it's under that heading on the Current tab as well).</summary>
+    public string? GroupId { get; private set; }
+    public string GroupName { get; private set; } = "";
+    public string GroupColour { get; private set; } = "";
+    public Visibility GroupVisibility => GroupId == null ? Visibility.Collapsed : Visibility.Visible;
+    public void SetGroup(SessionGroup? group)
+    {
+        (GroupId, GroupName, GroupColour) = (group?.Id, group?.Name ?? "", group == null ? "" : GroupColours.Resolve(group.Colour));
+        Raise(string.Empty);
+    }
+
+    // Its menu can bring its window forward and put it in a group; it's opened again from there or from a snapshot.
+    public string MainLabel => Label;
+    public string? NameableSessionId => null;
+    public bool IsOpen => true;
+    public int? Pid => _session.RootPid;
+    public bool CanOpen => false;
+    public string OpenTooltip => "It's already open";
+    public LaunchItem? ToLaunchItem() => null;
     public bool CanSave => _session.Folder != null;
 
     public string Tooltip

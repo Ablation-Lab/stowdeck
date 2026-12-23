@@ -187,9 +187,9 @@ public sealed class ShowTests : IDisposable
         Assert.Contains("Look for the tab “Fix login” (10 tabs)", ShowText.Done("Fix login", terminal, ShowOutcome.Shown));
         Assert.DoesNotContain("tab", ShowText.Done("Fix login", terminal with { Tabs = 1 }, ShowOutcome.Shown));
         Assert.Contains("behind", ShowText.Done("Fix login", terminal, ShowOutcome.KeptBehind));
-        Assert.Contains("Nothing was opened", ShowText.NotShown("Fix login", running: true, justOpened: false));
-        Assert.Contains("isn't running any more", ShowText.NotShown("Fix login", running: false, justOpened: false));
-        Assert.Contains("still starting", ShowText.NotShown("Fix login", running: false, justOpened: true));
+        Assert.Contains("Nothing was opened", ShowText.NotShown("Fix login", running: true, justOpened: false).Body);
+        Assert.Contains("isn't running any more", ShowText.NotShown("Fix login", running: false, justOpened: false).Heading);
+        Assert.Contains("still starting", ShowText.NotShown("Fix login", running: false, justOpened: true).Body);
     }
 }
 

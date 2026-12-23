@@ -58,6 +58,7 @@
         <DataTemplate x:Key="SessionRowTemplate" DataType="{x:Type vm:SessionRow}">
             <Grid ToolTip="{Binding Tooltip}" Background="Transparent">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="{Binding Indent}"/>
                     <ColumnDefinition Width="24"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="{Binding Folder, Source={StaticResource Columns}}"/>
@@ -65,31 +66,32 @@
                     <ColumnDefinition Width="{Binding Status, Source={StaticResource Columns}}"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Ellipse Width="9" Height="9" Fill="{Binding DotFill}" Stroke="{Binding StatusBrush}" StrokeThickness="1.3"
+                <Ellipse Grid.Column="1" Width="9" Height="9" Fill="{Binding DotFill}" Stroke="{Binding StatusBrush}" StrokeThickness="1.3"
                          HorizontalAlignment="Left" VerticalAlignment="Top" Margin="1,5,0,0" Visibility="{Binding DotVisibility}"/>
-                <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, FallbackValue=False}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,2,0,0"
+                <CheckBox Grid.Column="1" IsChecked="{Binding IsChecked, Mode=TwoWay, FallbackValue=False}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,2,0,0"
                           Visibility="{Binding TickVisibility}" AutomationProperties.Name="{Binding MainLabel}"/>
-                <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                <StackPanel Grid.Column="2" Margin="0,0,12,0">
                     <TextBlock x:Name="label" vm:Highlight.Text="{Binding MainLabel}" vm:Highlight.Query="{Binding Search.Query}" Style="{StaticResource FolderText}"/>
-                    <TextBlock vm:Highlight.Text="{Binding Summary}" vm:Highlight.Query="{Binding Search.SummaryQuery}" Style="{StaticResource SummaryText}"/>
+                    <TextBlock vm:Highlight.Text="{Binding Summary}" vm:Highlight.Query="{Binding Search.SummaryQuery}" Style="{StaticResource SummaryText}" Visibility="{Binding SummaryVisibility}"/>
+                    <TextBlock Text="{Binding Problem}" Style="{StaticResource SummaryText}" Foreground="{DynamicResource Warn}" Visibility="{Binding ProblemVisibility}"/>
                     <TextBlock vm:Highlight.Text="{Binding Search.Detail}" vm:Highlight.Query="{Binding Search.Query}" Style="{StaticResource SummaryText}"
                                Foreground="{DynamicResource Note}" Visibility="{Binding Search.DetailVisibility}"/>
                 </StackPanel>
-                <StackPanel Grid.Column="2" Margin="0,1,12,0" Visibility="{Binding FolderVisibility, Source={StaticResource Columns}}">
+                <StackPanel Grid.Column="3" Margin="0,1,12,0" Visibility="{Binding FolderVisibility, Source={StaticResource Columns}}">
                     <TextBlock vm:Highlight.Text="{Binding FolderName}" vm:Highlight.Query="{Binding Search.Query}" Style="{StaticResource CellText}"
                                Foreground="{DynamicResource Muted}" ToolTip="{Binding FolderTooltip}"/>
                     <TextBlock Text="folder missing" Style="{StaticResource CellDetail}" Foreground="{DynamicResource Warn}" Visibility="{Binding MissingVisibility}"/>
                     <TextBlock Text="{Binding Git.Text}" Style="{StaticResource CellDetail}" Visibility="{Binding GitTextVisibility}" ToolTip="{Binding Git.Tooltip}"/>
                 </StackPanel>
-                <StackPanel Grid.Column="3" Margin="0,1,8,0" ToolTip="{Binding ModelTooltip}" Background="Transparent">
+                <StackPanel Grid.Column="4" Margin="0,1,8,0" ToolTip="{Binding ModelTooltip}" Background="Transparent">
                     <TextBlock x:Name="model" Text="{Binding ModelText}" Style="{StaticResource CellText}"/>
                     <TextBlock Text="{Binding ContextText}" Style="{StaticResource CellDetail}" Visibility="{Binding ContextVisibility, Source={StaticResource Columns}}"/>
                 </StackPanel>
-                <StackPanel Grid.Column="4" Margin="0,1,0,0">
+                <StackPanel Grid.Column="5" Margin="0,1,0,0">
                     <TextBlock Text="{Binding StatusText}" Style="{StaticResource CellText}" Foreground="{Binding StatusBrush}" HorizontalAlignment="Right"/>
                     <TextBlock Text="{Binding StatusDetail}" Style="{StaticResource CellDetail}" HorizontalAlignment="Right"/>
                 </StackPanel>
-                <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Style="{StaticResource RowOpenButton}" Click="RowButton_Click"/>
                     <Button Style="{StaticResource RowMenuButton}" Click="RowMenu_Click"/>
                 </StackPanel>
@@ -101,6 +103,36 @@
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
+        <!-- A group's heading (or "Not in a group"): fold, colour, name, counts, and what's in it while it's folded. -->
+        <DataTemplate x:Key="GroupHeadingTemplate" DataType="{x:Type vm:GroupHeadingRow}">
+            <DockPanel Background="Transparent" MinHeight="28" LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding GroupVisibility}">
+                    <Button Content="{Binding OpenText}" Padding="10,3" FontSize="12" Margin="8,0,0,0" Visibility="{Binding OpenVisibility}" Click="OpenClosed_Click"
+                            ToolTip="Open every closed session in this group"/>
+                    <Button Content="Save" Style="{StaticResource LinkButton}" FontSize="12" Padding="10,3" Margin="4,0,0,0" IsEnabled="{Binding CanSave}" Click="SaveGroup_Click"
+                            ToolTip="Save this group as a snapshot"/>
+                    <Button Style="{StaticResource RowMenuButton}" Click="RowMenu_Click" ToolTip="Rename and edit, move, or delete this group"/>
+                </StackPanel>
+                <Button DockPanel.Dock="Left" Click="Fold_Click" ToolTip="{Binding FoldTooltip}" Margin="0" AutomationProperties.Name="{Binding AccessibleName}" Focusable="False">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <StackPanel Orientation="Horizontal" Background="Transparent">
+                                <TextBlock Text="{Binding Chevron}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Width="22" Foreground="{DynamicResource Muted}"
+                                           VerticalAlignment="Center" Margin="0,1,0,0"/>
+                                <Rectangle Width="10" Height="10" RadiusX="3" RadiusY="3" Margin="0,1,14,0" VerticalAlignment="Center" vm:Swatch.Colour="{Binding ColourKey}"/>
+                                <TextBlock vm:Highlight.Text="{Binding Name}" vm:Highlight.Query="{Binding Query}" Style="{StaticResource FolderText}" FontSize="13.5" MaxWidth="300"/>
+                            </StackPanel>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+                <TextBlock DockPanel.Dock="Left" Text="{Binding CountText}" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="9,1,0,0"/>
+                <TextBlock DockPanel.Dock="Left" Text="{Binding WorkingText}" FontSize="12" Foreground="{DynamicResource StatusWorking}" VerticalAlignment="Center" Margin="9,1,0,0" Visibility="{Binding WorkingVisibility}"/>
+                <TextBlock DockPanel.Dock="Left" Text="{Binding NeedsYouText}" FontSize="12" Foreground="{DynamicResource StatusWaiting}" VerticalAlignment="Center" Margin="9,1,0,0" Visibility="{Binding NeedsYouVisibility}"/>
+                <TextBlock Text="{Binding Names}" Style="{StaticResource MutedText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="9,1,0,0" Visibility="{Binding FoldedVisibility}"
+                           ToolTip="{Binding Names}"/>
+            </DockPanel>
+        </DataTemplate>
+        <vm:RowTemplates x:Key="CurrentTemplates" Session="{StaticResource SessionRowTemplate}" Heading="{StaticResource GroupHeadingTemplate}"/>
         <!-- Double-click (or Enter) on a row does the same as its button; right-click opens the same menu as ⋯. -->
         <Style x:Key="OpenableItem" TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
             <EventSetter Event="MouseDoubleClick" Handler="Row_DoubleClick"/>
@@ -155,17 +187,26 @@
             <CheckBox x:Name="SearchConversationsBox" Content="Search conversations" Margin="14,0,0,0"
                       Checked="SearchConversations_Changed" Unchecked="SearchConversations_Changed"
                       ToolTip="Also search inside each Claude Code session's conversation: what you typed and Claude's replies (not tool output). The transcripts are only read, never changed."/>
+            <Button x:Name="FoldAllButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" FontSize="12" Content="Fold all groups" Click="FoldAll_Click" Visibility="Collapsed"/>
             <TextBlock x:Name="SearchingText" Text="Searching…" Style="{StaticResource MutedText}" Margin="12,0,0,0"
                        VerticalAlignment="Center" Visibility="Collapsed"/>
         </DockPanel>
 
         <!-- ============================== CURRENT ============================== -->
         <Grid x:Name="PanelCurrent" Grid.Row="2">
-            <ListBox x:Name="CurrentList" Style="{StaticResource RowList}" ItemContainerStyle="{StaticResource OpenableItem}"
-                     ItemTemplate="{StaticResource SessionRowTemplate}" PreviewKeyDown="SessionList_PreviewKeyDown"/>
-            <TextBlock x:Name="CurrentEmpty" Style="{StaticResource MutedText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="GroupProblem" Foreground="{DynamicResource Warn}" FontSize="12" TextWrapping="Wrap" Margin="2,0,2,8" Visibility="Collapsed"/>
+            <TextBlock x:Name="GroupHint" Grid.Row="2" Style="{StaticResource MutedText}" Foreground="{DynamicResource Faint}" Margin="2,8,2,0" Visibility="Collapsed"
+                       TextWrapping="Wrap" Text="Use New group… to keep sessions together under a name and a colour."/>
+            <ListBox x:Name="CurrentList" Grid.Row="1" Style="{StaticResource RowList}" ItemContainerStyle="{StaticResource OpenableItem}" SelectionMode="Extended"
+                     ItemTemplateSelector="{StaticResource CurrentTemplates}" PreviewKeyDown="SessionList_PreviewKeyDown"/>
+            <TextBlock x:Name="CurrentEmpty" Grid.Row="1" Style="{StaticResource MutedText}" HorizontalAlignment="Center" VerticalAlignment="Center"
                        TextAlignment="Center" Visibility="Collapsed" Text="No Claude Code sessions are running."/>
-            <StackPanel x:Name="CurrentNoMatch" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+            <StackPanel x:Name="CurrentNoMatch" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
                 <TextBlock Text="No sessions match" Style="{StaticResource MutedText}" HorizontalAlignment="Center"/>
                 <Button Content="Clear" Click="ClearSearch_Click" Margin="0,8,0,0" HorizontalAlignment="Center"
                         ToolTip="Clear the search and show every session"/>
@@ -191,7 +232,7 @@
                     <Button Style="{StaticResource LinkButton}" Content="Clear" Click="ClearSelection_Click"/>
                 </StackPanel>
             </DockPanel>
-            <ListBox x:Name="RecentList" Grid.Row="1" Style="{StaticResource RowList}" SelectionMode="Single"
+            <ListBox x:Name="RecentList" Grid.Row="1" Style="{StaticResource RowList}" SelectionMode="Extended"
                      ItemContainerStyle="{StaticResource OpenableItem}" ItemTemplate="{StaticResource SessionRowTemplate}"
                      PreviewKeyDown="SessionList_PreviewKeyDown"/>
             <TextBlock x:Name="RecentEmpty" Grid.Row="1" Style="{StaticResource MutedText}" HorizontalAlignment="Center"
@@ -325,7 +366,7 @@
 
         <!-- ============================== TERMINALS ============================== -->
         <Grid x:Name="PanelTerminals" Grid.Row="2" Visibility="Collapsed">
-            <ListBox x:Name="TerminalList" Style="{StaticResource RowList}" PreviewKeyDown="TerminalList_PreviewKeyDown"
+            <ListBox x:Name="TerminalList" Style="{StaticResource RowList}" SelectionMode="Extended" ItemContainerStyle="{StaticResource OpenableItem}" PreviewKeyDown="TerminalList_PreviewKeyDown"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
@@ -334,17 +375,23 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" IsEnabled="{Binding CanSave}" VerticalAlignment="Top" Margin="0,2,10,0"
                                       AutomationProperties.Name="{Binding Label}" ToolTip="Tick to include it when you save a snapshot"/>
                             <StackPanel Grid.Column="1">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="{Binding Label}" Style="{StaticResource FolderText}"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding FolderText}" Style="{StaticResource SecondaryLabel}" MaxWidth="260"
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center" Visibility="{Binding GroupVisibility}">
+                                        <Rectangle Width="9" Height="9" RadiusX="3" RadiusY="3" Margin="0,1,6,0" VerticalAlignment="Center" vm:Swatch.Colour="{Binding GroupColour}"/>
+                                        <TextBlock Text="{Binding GroupName}" Style="{StaticResource MutedText}"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" Text="{Binding FolderText}" Style="{StaticResource SecondaryLabel}" MaxWidth="260"
                                                ToolTip="{Binding FolderTooltip}"/>
                                 </Grid>
                                 <TextBlock Text="{Binding CommandText}" Style="{StaticResource MonoText}" FontSize="12" TextTrimming="CharacterEllipsis"
@@ -352,8 +399,9 @@
                             </StackPanel>
                             <StackPanel Grid.Column="2" Margin="12,0,0,0" HorizontalAlignment="Right">
                                 <TextBlock Text="{Binding UptimeText}" Style="{StaticResource MutedText}" HorizontalAlignment="Right"/>
-                                <TextBlock Text="{Binding TypeText}" Foreground="{Binding TypeBrush}" FontSize="12" HorizontalAlignment="Right" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding TypeText}" Style="{StaticResource MutedText}" HorizontalAlignment="Right" Margin="0,2,0,0"/>
                             </StackPanel>
+                            <Button Grid.Column="3" Style="{StaticResource RowMenuButton}" Margin="8,0,0,0" Click="RowMenu_Click"/>
                         </Grid>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
@@ -378,6 +426,7 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button Content="New session…" Click="NewSession_Click" ToolTip="Start a new Claude Code session in a project folder"/>
                 <Button Content="Refresh" Click="RefreshCurrent_Click"/>
+                <Button x:Name="NewGroupButton" Content="New group…" Click="NewGroup_Click" ToolTip="Keep sessions together under a name and a colour. Selected rows start ticked."/>
                 <Button x:Name="SaveCurrentButton" Style="{StaticResource PrimaryButton}" Content="Save these as snapshot…" Click="SaveCurrent_Click"/>
             </StackPanel>
         </Grid>

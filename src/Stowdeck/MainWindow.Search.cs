@@ -34,8 +34,8 @@ public partial class MainWindow
     private void InitSearch()
     {
         // Rows stay in their collections (so the timed refresh keeps updating them in place); the lists' views
-        // hide the ones that don't match, and re-check a row whenever its IsSearchMatch changes.
-        LiveFilter(_currentRows);
+        // hide the ones the search or a folded group leaves out, and re-check a row whenever its IsListed changes.
+        LiveFilter(_currentItems);
         LiveFilter(_recentRows);
         _searchDelay.Tick += (_, _) =>
         {
@@ -48,12 +48,12 @@ public partial class MainWindow
     private static void LiveFilter(System.Collections.IEnumerable rows)
     {
         var view = (ListCollectionView)CollectionViewSource.GetDefaultView(rows);
-        view.Filter = o => o is not ISearchableRow { IsSearchMatch: false };
-        view.LiveFilteringProperties.Add(nameof(ISearchableRow.IsSearchMatch));
+        view.Filter = o => o switch { IListRow r => r.IsListed, SessionRow r => r.IsListed, _ => true };
+        view.LiveFilteringProperties.Add(nameof(IListRow.IsListed));
         view.IsLiveFiltering = true;
     }
 
-    private IEnumerable<ISearchableRow> SearchRows() => _currentRows.Cast<ISearchableRow>().Concat(_recentRows);
+    private IEnumerable<ISearchableRow> SearchRows() => _currentItems.OfType<ISearchableRow>().Concat(_recentRows);
 
     // ------------------------------------------------------------ typing, clearing, keys
 
@@ -67,7 +67,7 @@ public partial class MainWindow
         else _searchDelay.Start(); // otherwise wait for a pause in typing
     }
 
-    private void ApplyQuery()
+    internal void ApplyQuery()
     {
         var query = SearchQuery.Parse(SearchBox.Text);
         if (query.Equals(_query)) return;
@@ -157,6 +157,14 @@ public partial class MainWindow
             IReadOnlyDictionary<string, string>? conversation = null;
             if (hits != null) conversation = row.TranscriptPath != null && hits.TryGetValue(row.TranscriptPath, out var h) ? h : NoHits;
             row.ShowSearch(_query, SessionSearch.Match(_query, fields, conversation), conversations);
+        }
+        // A group shows when anything in it matches (its rows are also found by the group's name); an empty one by its name.
+        var query = _query.IsEmpty ? null : _query;
+        foreach (var h in Headings.ToList())
+        {
+            var rows = _currentItems.OfType<SessionRow>().Where(r => r.GroupId == h.Id).ToList();
+            h.ShowSearch(query, query == null || rows.Any(r => r.IsSearchMatch) ||
+                                (rows.Count == 0 && SessionSearch.Match(query, new[] { new SearchField("Group", h.Name, true) }).IsMatch));
         }
         UpdateSearchUi();
     }
@@ -275,11 +283,12 @@ public partial class MainWindow
     private void UpdateSearchUi()
     {
         bool searching = !_query.IsEmpty && !_conversationSearching; // don't say "no match" while still looking
-        CurrentNoMatch.Visibility = searching && _currentRows.Count > 0 && !_currentRows.Any(r => r.IsSearchMatch)
+        CurrentNoMatch.Visibility = searching && _currentItems.Count > 0 && !_currentItems.Any(r => r.IsListed)
             ? Visibility.Visible : Visibility.Collapsed;
         RecentNoMatch.Visibility = searching && _recentRows.Count > 0 && !_recentRows.Any(r => r.IsSearchMatch)
             ? Visibility.Visible : Visibility.Collapsed;
         UpdateRecentSelection();
+        ShowGroupState();
         UpdateStatus();
     }
 
@@ -287,7 +296,7 @@ public partial class MainWindow
     private string SearchStatus()
     {
         if (_query.IsEmpty) return "";
-        IReadOnlyCollection<ISearchableRow>? rows = TabCurrent.IsChecked == true ? _currentRows
+        IReadOnlyCollection<ISearchableRow>? rows = TabCurrent.IsChecked == true ? _currentItems.OfType<ISearchableRow>().ToList()
             : TabRecent.IsChecked == true ? _recentRows : null;
         if (rows == null || rows.Count == 0) return "";
         int n = rows.Count(r => r.IsSearchMatch);

@@ -29,6 +29,8 @@ public sealed class ThemeTests
                     new SaveSnapshotWindow(new List<SaveCandidate> { new() { ProjectDir = @"C:\x" } }),
                     new NewSessionWindow(new List<string> { @"C:\Projects\demo" }),
                     new HelpWindow(HelpContent.Terminals),
+                    new GroupWindow(null, new List<GroupCandidate>(), "teal", _ => null),
+                    new MessageWindow(Message.Note("Heading", "Body")),
                     new TerminalRunWindow(new[] { Services.TerminalCommands.Plan(new Models.SnapshotTerminal
                         { Kind = "terminal", Label = "t", ProjectDir = @"C:\x", CommandLine = "\"C:\\Tools\\x.exe\" a" }) }, 1, "Restore"),
                 };
@@ -164,6 +166,20 @@ public sealed class ThemeTests
         var low = pairs.Select(x => (x.Fore, x.Back, Ratio: Contrast(p[x.Fore], p[x.Back]))).Where(x => x.Ratio < 4.5)
             .Select(x => $"{x.Fore} on {x.Back}: {x.Ratio:F2}").ToList();
         Assert.Empty(low);
+    }
+
+    /// <summary>Group colours can be told from every background they're drawn on (3:1), in lists, menus and the group box.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GroupColoursStandOutInBothThemes(bool dark)
+    {
+        var p = Palette(dark);
+        var low = GroupColours.Keys.Select(GroupColours.BrushKey).SelectMany(c => new[] { "Bg", "Panel", "Raised", "Hover", "Selected" }.Select(b => (c, b, r: Contrast(p[c], p[b]))))
+            .Where(x => x.r < 3).Select(x => $"{x.c} on {x.b}: {x.r:F2}").ToList();
+        Assert.Empty(low);
+        if (dark) // the tab colours for Windows Terminal are the dark theme's
+            Assert.All(GroupColours.Keys, k => Assert.Equal((Color)ColorConverter.ConvertFromString(GroupColours.TabColour(k)), p[GroupColours.BrushKey(k)]));
     }
 
     /// <summary>Focus rings, the focused text box border and the scrollbar thumb stand out (3:1, WCAG non-text contrast).</summary>

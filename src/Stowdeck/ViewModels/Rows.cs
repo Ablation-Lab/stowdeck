@@ -123,7 +123,7 @@ internal static class Fmt
 }
 
 /// <summary>
-/// A row the search box filters (Current and Recent). <see cref="IsSearchMatch"/> drives the list's live filter;
+/// A row the search box filters. Whether it matches decides, with its group's fold, if it's listed;
 /// the rest is what the row shows of the search: highlighted words and a line saying where hidden matches were.
 /// </summary>
 public interface ISearchableRow
@@ -225,13 +225,15 @@ internal static class Brushes2
 }
 
 /// <summary>
-/// A row on the "Current" tab. Rows are updated in place on each refresh (keyed by PID) so tooltips,
-/// scroll position and focus survive the 10-second auto-refresh.
+/// A session on the "Current" tab: one that's running, or a closed one that's in a group. Rows are updated in place on
+/// each refresh, so tooltips, selection, scroll position and focus survive it, including when the session closes.
 /// </summary>
-public sealed class CurrentRow : SessionRow
+public sealed class CurrentRow : SessionRow, IListRow
 {
-    private RunningSession _running;
+    private RunningSession? _running;
     private SessionInfo? _info;
+    private GroupSession? _entry;
+    private bool _fileGone;
 
     /// <summary>Build off the UI thread: <paramref name="folderMissing"/> comes from <see cref="Services.FolderProbe"/>.</summary>
     public CurrentRow(RunningSession running, SessionInfo? info, bool folderMissing, string? nickname = null)
@@ -242,45 +244,69 @@ public sealed class CurrentRow : SessionRow
         Nickname = nickname;
     }
 
-    public void UpdateFrom(CurrentRow newer)
+    /// <summary>A closed session in a group. <paramref name="info"/> is null when it can't be resumed (<paramref name="fileGone"/> says why).</summary>
+    public CurrentRow(GroupSession entry, SessionInfo? info, bool fileGone, bool folderMissing, string? nickname = null)
     {
-        _running = newer._running;
-        _info = newer._info;
-        FolderMissing = newer.FolderMissing;
-        Nickname = newer.Nickname; // also refreshes every binding on this row
+        _entry = entry;
+        _info = info;
+        _fileGone = fileGone;
+        FolderMissing = folderMissing;
+        Nickname = nickname;
     }
 
-    public RunningSession Running => _running;
+    /// <summary>Set by <see cref="CurrentListing"/>.</summary>
+    public string Key { get; set; } = "";
+
+    public void UpdateFrom(IListRow newer)
+    {
+        if (newer is not CurrentRow n) return;
+        (_running, _info, _entry, _fileGone) = (n._running, n._info, n._entry, n._fileGone);
+        (GroupId, GroupName, Indent, GroupFolded, FolderMissing) = (n.GroupId, n.GroupName, n.Indent, n.GroupFolded, n.FolderMissing);
+        Nickname = n.Nickname; // also refreshes every binding on this row
+    }
+
+    /// <summary>Null for a closed session.</summary>
+    public RunningSession? Running => _running;
     public SessionInfo? Info => _info;
-    public string? SessionId => Running.SessionId;
-    public string? ProjectDir => Info?.ProjectDir ?? Running.Cwd;
+    public string? SessionId => _running != null ? _running.SessionId : _entry?.Id;
+    public string? ProjectDir => Info?.ProjectDir ?? Running?.Cwd ?? _entry?.Folder;
 
     protected override SessionInfo? Session => _info;
-    protected override string? Title => Running.Name ?? Info?.Title;
-    public override string? NameableSessionId => SessionStore.IsValidSessionId(Running.SessionId) ? Running.SessionId : null;
+    protected override string? Title => Running?.Name ?? Info?.Title ?? _entry?.Title;
+    public override string? NameableSessionId => SessionStore.IsValidSessionId(SessionId) ? SessionId : null;
     public override string? ProjectFolder => ProjectDir;
 
-    public override bool IsOpen => true;
-    public override int? Pid => Running.Pid;
-    /// <summary>Only a matched session with a conversation file can be resumed by ID.</summary>
+    public override bool IsOpen => _running != null;
+    public override int? Pid => _running?.Pid;
+    public override bool IsDimmed => !IsOpen;
+    /// <summary>Closed, and its conversation file isn't there any more: all that's left to do is take it out of the group.</summary>
+    public bool FileGone => !IsOpen && _fileGone;
+
+    /// <summary>Only a session with an ID and a conversation file can be resumed.</summary>
     public override bool CanOpen => ProjectDir != null && SessionId != null && Info != null;
-    public override string OpenTooltip => CanOpen
-        ? "Open this session in a new window (it's already running, so you'll be asked first)"
-        : Running.State is RunState.Unmatched or RunState.Starting
-            ? "Can't open: this process isn't matched to a session ID"
-            : "Can't open: the session has no messages yet, so there's nothing to resume";
+    public override string OpenTooltip =>
+        CanOpen ? IsOpen ? "Open this session in a new window (it's already running, so you'll be asked first)" : "Open this session in a new window"
+        : FileGone ? "Can't open: its conversation file has gone"
+        : Running?.State is RunState.Unmatched or RunState.Starting ? "Can't open: this process isn't matched to a session ID"
+        : "Can't open: the session has no messages yet, so there's nothing to resume";
     public override LaunchItem? ToLaunchItem() => CanOpen ? new LaunchItem(ProjectDir!, SessionId, FolderName, Nickname) : null;
 
+    public override string ButtonText => FileGone ? "Remove" : base.ButtonText;
+    public override bool CanPress => FileGone || base.CanPress;
+    public override string ButtonTooltip => FileGone ? "Remove it from the group. Its conversation file has already gone." : base.ButtonTooltip;
+
+    public override string? Problem => FileGone ? "Can't resume: its conversation file has gone" : null;
     public override string Summary =>
-        Running.State == RunState.Unmatched ? "Unmatched: " + (Running.Cwd == null ? "folder unknown" : "not in Claude's session registry")
-        : Running.State == RunState.Starting ? "Starting…"
-        : Info == null ? "New session (no messages yet)"
+        Running?.State == RunState.Unmatched ? "Unmatched: " + (Running.Cwd == null ? "folder unknown" : "not in Claude's session registry")
+        : Running?.State == RunState.Starting ? "Starting…"
+        : Info == null ? IsOpen ? "New session (no messages yet)" : "Closed before its first message, so there's nothing to resume"
         : Fmt.Trim(PromptText.Shown(Info.LastPrompt), 200);
 
-    public DateTimeOffset? LastActive => Info?.LastActive ?? Running.StatusUpdatedAt ?? Running.StartedAt;
+    public DateTimeOffset? LastActive => Info?.LastActive ?? Running?.StatusUpdatedAt ?? Running?.StartedAt ?? _entry?.ClosedAt;
 
-    public override string StatusText => Running.State switch
+    public override string StatusText => Running?.State switch
     {
+        null => "closed",
         RunState.Working => "working",
         RunState.Waiting => "needs you",
         RunState.Idle => "idle",
@@ -294,16 +320,17 @@ public sealed class CurrentRow : SessionRow
     {
         get
         {
+            if (Running == null) return Fmt.Ago(LastActive);
             var since = Running.State is RunState.Unmatched or RunState.Starting ? Running.StartedAt : Running.StatusUpdatedAt ?? LastActive;
             var age = Fmt.Age(since);
             return Running.State == RunState.Working && age.Length > 0 && age != Fmt.JustNow ? "for " + age : age;
         }
     }
 
-    public override bool NeedsYou => Running.State == RunState.Waiting;
-    public override Visibility DotVisibility => Visibility.Visible;
-    public override Brush DotFill => Running.State is RunState.Working or RunState.Waiting ? StatusBrush : Brushes.Transparent;
-    public override Brush StatusBrush => Running.State switch
+    public override bool NeedsYou => Running?.State == RunState.Waiting;
+    public override Visibility DotVisibility => IsOpen ? Visibility.Visible : Visibility.Collapsed;
+    public override Brush DotFill => Running?.State is RunState.Working or RunState.Waiting ? StatusBrush : Brushes.Transparent;
+    public override Brush StatusBrush => Running?.State switch
     {
         RunState.Working => Brushes2.Working,
         RunState.Waiting => Brushes2.Waiting,
@@ -316,10 +343,11 @@ public sealed class CurrentRow : SessionRow
         get
         {
             var lines = new List<string> { Fmt.TooltipHeader(Nickname, Title, ProjectDir, SessionId) };
-            lines.Add("PID: " + Running.Pid + (Running.StartedAt is { } s ? "   started " + Fmt.When(s) : ""));
+            if (Running != null) lines.Add("PID: " + Running.Pid + (Running.StartedAt is { } s ? "   started " + Fmt.When(s) : ""));
             if (LastActive is { } la) lines.Add("Last active: " + Fmt.When(la));
             if (Info?.LastPrompt is { } lp) lines.Add("Last message: " + Fmt.Trim(lp, 300));
-            if (Running.Note != null) lines.Add(Running.Note);
+            if (Running?.Note != null) lines.Add(Running.Note);
+            if (FileGone) lines.Add("Its conversation file has gone, so it can't be resumed. Claude Code deletes old ones (after 30 days unless you've changed cleanupPeriodDays).");
             if (FolderMissing) lines.Add("Folder no longer exists.");
             return string.Join("\n", lines);
         }

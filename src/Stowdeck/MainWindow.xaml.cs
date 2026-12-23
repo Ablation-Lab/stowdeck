@@ -19,7 +19,9 @@ public partial class MainWindow : Window
     private readonly SnapshotStore _snapshots;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(10) };
 
-    private readonly ObservableCollection<CurrentRow> _currentRows = new();
+    /// <summary>The Current list: group headings, sessions (open ones, and closed ones in groups) and grouped terminals.</summary>
+    private readonly ObservableCollection<IListRow> _currentItems = new();
+    private IEnumerable<CurrentRow> OpenSessions => _currentItems.OfType<CurrentRow>().Where(r => r.IsOpen);
     private HashSet<string> _runningIds = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Sessions we just opened count as running until they register (see <see cref="LaunchGrace"/>).</summary>
     private readonly LaunchGrace _launchGrace = new();
@@ -52,6 +54,7 @@ public partial class MainWindow : Window
         public SnapshotStore Snapshots { get; init; } = new();
         public NicknameStore Names { get; init; } = new();
         public TerminalScanner Terminals { get; init; } = new();
+        public GroupStore Groups { get; init; } = new();
     }
 
     public MainWindow() : this(new Sources()) { }
@@ -63,8 +66,9 @@ public partial class MainWindow : Window
         _snapshots = sources.Snapshots;
         _names = sources.Names;
         _terminalScanner = sources.Terminals;
+        _groups = sources.Groups;
         InitializeComponent();
-        CurrentList.ItemsSource = _currentRows;
+        CurrentList.ItemsSource = _currentItems;
         RecentList.ItemsSource = _recentRows;
         TerminalList.ItemsSource = _terminalRows;
         InitSearch();
@@ -298,7 +302,7 @@ public partial class MainWindow : Window
     /// <summary>Every row on the Current, Recent and Snapshots lists that has a project folder.</summary>
     private IEnumerable<IProjectRow> ProjectRows()
     {
-        foreach (var r in _currentRows) yield return r;
+        foreach (var r in _currentItems.OfType<SessionRow>()) yield return r;
         foreach (var r in _recentRows) yield return r;
         if (SnapshotSessions.ItemsSource is System.Collections.IEnumerable snap)
             foreach (var r in snap.OfType<IProjectRow>()) yield return r;
@@ -493,21 +497,20 @@ public partial class MainWindow : Window
         using var noLaunches = LaunchGuard.Background(); // detection is read-only: it can never launch
         try
         {
-            var rows = await Task.Run(() => SessionQueries.GetRunning(_scanner, _store)
-                .Select(e => new CurrentRow(e.Running, e.Info, e.FolderMissing, _names.Get(e.Running.SessionId)))
-                .ToList());
+            var (rows, running) = await Task.Run(GatherCurrent);
 
-            SyncCurrentRows(rows);
+            CurrentListing.Sync(_currentItems, rows);
             UpdateGitBadges();
             SearchAfterRefresh();
-            _runningIds = WithRecentlyLaunched(rows.Where(r => r.SessionId != null).Select(r => r.SessionId!));
+            _runningIds = WithRecentlyLaunched(running.Where(r => r.Running.SessionId != null).Select(r => r.Running.SessionId!));
             CurrentEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            SaveCurrentButton.IsEnabled = rows.Any(r => r.ProjectDir != null);
+            SaveCurrentButton.IsEnabled = running.Any(r => r.ProjectDir != null);
+            ShowGroupState();
 
-            int working = rows.Count(r => r.Running.State == RunState.Working);
-            int waiting = rows.Count(r => r.Running.State == RunState.Waiting);
-            int unmatched = rows.Count(r => r.Running.State == RunState.Unmatched);
-            _currentStatus = $"{rows.Count} running" + (working > 0 ? $" · {working} working" : "") +
+            int working = running.Count(r => r.Running.State == RunState.Working);
+            int waiting = running.Count(r => r.Running.State == RunState.Waiting);
+            int unmatched = running.Count(r => r.Running.State == RunState.Unmatched);
+            _currentStatus = $"{running.Count} running" + (working > 0 ? $" · {working} working" : "") +
                              (waiting > 0 ? $" · {waiting} need{(waiting == 1 ? "s" : "")} input" : "") +
                              (unmatched > 0 ? $" · {unmatched} unmatched" : "") + $" · updated {DateTime.Now:HH:mm:ss}";
         }
@@ -523,27 +526,12 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Updates the observable list in place (keyed by PID) instead of replacing it.</summary>
-    private void SyncCurrentRows(List<CurrentRow> fresh)
+    /// <summary>A refresh that starts now, not one already under way: for showing a change that was just made.</summary>
+    internal async Task RefreshCurrentAgainAsync()
     {
-        var freshPids = fresh.Select(r => r.Running.Pid).ToHashSet();
-        for (int i = _currentRows.Count - 1; i >= 0; i--)
-            if (!freshPids.Contains(_currentRows[i].Running.Pid)) _currentRows.RemoveAt(i);
-
-        for (int target = 0; target < fresh.Count; target++)
-        {
-            var row = fresh[target];
-            int existing = -1;
-            for (int j = target; j < _currentRows.Count; j++)
-                if (_currentRows[j].Running.Pid == row.Running.Pid) { existing = j; break; }
-
-            if (existing < 0) _currentRows.Insert(target, row);
-            else
-            {
-                if (existing != target) _currentRows.Move(existing, target);
-                _currentRows[target].UpdateFrom(row);
-            }
-        }
+        if (_currentRefresh is { IsCompleted: false } running) await running;
+        await RefreshCurrentAsync();
+        if (TabTerminals.IsChecked == true) await RefreshTerminalsAsync();
     }
 
     private async void RefreshCurrent_Click(object sender, RoutedEventArgs e) => await RefreshCurrentAsync();
@@ -572,6 +560,9 @@ public partial class MainWindow : Window
             TerminalRow.Sync(_terminalRows, fresh,
                 added: r => r.PropertyChanged += TerminalRow_PropertyChanged,
                 removed: r => r.PropertyChanged -= TerminalRow_PropertyChanged);
+            var data = _groups.Current;
+            var grouped = GroupRules.MatchTerminals(data, _terminalRows, r => TerminalCommands.ToSnapshot(r.Session)).Where(m => m.Live != null).ToDictionary(m => m.Live!, m => m.Group);
+            foreach (var r in _terminalRows) r.SetGroup(grouped.GetValueOrDefault(r));
             TerminalsEmpty.Visibility = _terminalRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             int agents = _terminalRows.Count(r => r.Session.AgentName != null);
             _terminalStatus = $"{_terminalRows.Count} terminal{(_terminalRows.Count == 1 ? "" : "s")}" +
@@ -600,14 +591,27 @@ public partial class MainWindow : Window
         TerminalSelectionText.Text = n == 0 ? "Auto-refreshes every 10 s · tick terminals to save them in a snapshot" : $"{n} ticked";
     }
 
-    /// <summary>Space ticks the selected terminal.</summary>
+    /// <summary>Space ticks the selected terminals, Enter shows the first one's window, Ctrl+C copies their names.</summary>
     private void TerminalList_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Space && TerminalList.SelectedItem is TerminalRow { CanSave: true } row &&
-            !IsInside<System.Windows.Controls.Primitives.ButtonBase>(e.OriginalSource as DependencyObject))
+        if (IsInside<System.Windows.Controls.Primitives.ButtonBase>(e.OriginalSource as DependencyObject)) return;
+        var rows = InListOrder(TerminalList).OfType<TerminalRow>().ToList();
+        if (rows.Count == 0) return;
+        if (e.Key == Key.Space)
         {
-            row.IsChecked = !row.IsChecked;
+            bool tick = !rows[0].IsChecked;
+            foreach (var r in rows.Where(r => r.CanSave)) r.IsChecked = tick;
             e.Handled = true;
+        }
+        else if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            _ = ShowRowAsync(rows[0]);
+        }
+        else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            CopyNames(rows.Select(r => r.MainLabel).ToList());
         }
     }
 
@@ -975,25 +979,14 @@ public partial class MainWindow : Window
         // Running sessions pre-ticked, plus the last 24h of other sessions unticked.
         var candidates = new List<SaveCandidate>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var row in _currentRows.ToList())
+        foreach (var row in OpenSessions.ToList())
         {
             if (row.ProjectDir == null) continue;
             var id = row.Info != null ? row.SessionId : null; // no transcript yet => restore as a fresh session
             if (id != null && !seen.Add(id)) continue;
-            bool confident = row.Running.State is not (RunState.Unmatched or RunState.Starting);
-            candidates.Add(new SaveCandidate
-            {
-                SessionId = id,
-                ProjectDir = row.ProjectDir,
-                Nickname = row.Nickname,
-                Title = row.Info?.Title,
-                Summary = row.Info?.LastPrompt,
-                LastActive = row.LastActive,
-                IsRunning = true,
-                // Unmatched/starting rows have no session id, so restoring them would start a *new*
-                // conversation; leave them for the user to tick deliberately.
-                IsChecked = confident,
-            });
+            // Unmatched and starting rows have no session ID, so opening them later would start a *new* conversation:
+            // they're left for you to tick deliberately.
+            candidates.Add(CandidateFor(row, tick: row.Running!.State is not (RunState.Unmatched or RunState.Starting)));
         }
 
         try
@@ -1021,14 +1014,14 @@ public partial class MainWindow : Window
         ShowSaveDialog(candidates);
     }
 
-    private async void ShowSaveDialog(List<SaveCandidate> candidates)
+    private async void ShowSaveDialog(List<SaveCandidate> candidates, string? name = null)
     {
         if (candidates.Count == 0)
         {
             MessageBox.Show(this, "There are no sessions to save.", "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        var dlg = new SaveSnapshotWindow(candidates) { Owner = this };
+        var dlg = new SaveSnapshotWindow(candidates, name) { Owner = this };
         if (dlg.ShowDialog() != true || dlg.Result == null) return;
         try
         {
@@ -1149,6 +1142,10 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Asks a question or shows a message, in Stowdeck's own box. Tests answer it themselves.</summary>
+    internal Func<Message, int>? Answer { get; set; }
+    private int Ask(Message message) => Answer?.Invoke(message) ?? MessageWindow.Ask(this, message);
+
     private void SetAllStatus(string status)
     {
         _currentStatus = _recentStatus = _snapshotStatus = status;
@@ -1189,20 +1186,30 @@ public partial class MainWindow : Window
         if (sender is System.Windows.Controls.ListBoxItem { DataContext: { } row })
         {
             e.Handled = true;
-            await RowActionAsync(row);
+            if (row is GroupHeadingRow heading) Fold(heading);
+            else await RowActionAsync(row);
         }
     }
 
     /// <summary>Enter shows or opens the selected row; Space ticks it on the Recent tab; Ctrl+C copies its name.</summary>
     private async void SessionList_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (sender is not System.Windows.Controls.ListBox list || list.SelectedItem is not { } row) return;
-        if (e.Key == Key.Space && row is RecentRow recent)
+        if (sender is not System.Windows.Controls.ListBox list) return;
+        // With several rows selected, the one with the keyboard focus is the one meant.
+        if (((e.OriginalSource as FrameworkElement)?.DataContext is { } focused && list.Items.Contains(focused) ? focused : list.SelectedItem) is not { } row) return;
+        bool onButton = IsInside<System.Windows.Controls.Primitives.ButtonBase>(e.OriginalSource as DependencyObject);
+        if (row is GroupHeadingRow heading)
         {
-            recent.IsChecked = !recent.IsChecked;
+            if (!onButton && Keyboard.Modifiers == ModifierKeys.None && HeadingKey(heading, e.Key)) e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Space && row is RecentRow recent && !onButton)
+        {
+            bool tick = !recent.IsChecked;
+            foreach (var r in list.SelectedItems.OfType<RecentRow>().Append(recent)) r.IsChecked = tick;
             e.Handled = true;
         }
-        else if (e.Key == Key.Enter && !IsInside<System.Windows.Controls.Primitives.ButtonBase>(e.OriginalSource as DependencyObject))
+        else if (e.Key == Key.Enter && !onButton)
         {
             e.Handled = true;
             await RowActionAsync(row);
@@ -1210,7 +1217,7 @@ public partial class MainWindow : Window
         else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
         {
             e.Handled = true;
-            CopyNames(list.SelectedItems.OfType<IOpenableRow>().Select(r => r.MainLabel).ToList());
+            CopyNames(InListOrder(list).OfType<IOpenableRow>().Select(r => r.MainLabel).ToList());
         }
         else if (e.Key == Key.F2)
         {
@@ -1219,11 +1226,15 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>The selected rows from top to bottom (SelectedItems has them in the order they were clicked).</summary>
+    private static List<object> InListOrder(System.Windows.Controls.ListBox list) =>
+        list.SelectedItems.Cast<object>().OrderBy(list.Items.IndexOf).ToList();
+
     private async Task OpenRowAsync(object row)
     {
-        if (row is SnapshotTerminalRow terminalRow)
+        if (row is SnapshotTerminalRow or GroupTerminalRow)
         {
-            await OpenTerminalEntryAsync(terminalRow);
+            await OpenTerminalEntryAsync((IOpenableRow)row, row is GroupTerminalRow g ? g.Saved : ((SnapshotTerminalRow)row).Terminal);
             return;
         }
         var openable = row as IOpenableRow;
@@ -1241,7 +1252,7 @@ public partial class MainWindow : Window
     /// Opens one saved terminal. A plain shell opens straight away; anything that would run a command is shown in
     /// the confirmation first, with the exact text.
     /// </summary>
-    private async Task OpenTerminalEntryAsync(SnapshotTerminalRow row)
+    private async Task OpenTerminalEntryAsync(IOpenableRow row, SnapshotTerminal terminal)
     {
         if (!row.CanOpen)
         {
@@ -1249,7 +1260,7 @@ public partial class MainWindow : Window
             return;
         }
         if (_launching) { SetAllStatus("Still opening the previous sessions\u2026"); return; }
-        var plan = PlansFor(new[] { row.Terminal }, await LiveTerminalsAsync())[0];
+        var plan = PlansFor(new[] { terminal }, await LiveTerminalsAsync())[0];
         List<LaunchItem> items;
         if (plan.IsPlainShell && !plan.StillRunning) items = new List<LaunchItem> { new TerminalRunRow(plan).ToLaunchItem() };
         else
@@ -1266,7 +1277,7 @@ public partial class MainWindow : Window
     /// <summary>Asks for a new name; an empty name goes back to the session's own title.</summary>
     private void RenameRow(object row)
     {
-        if (row is SnapshotTerminalRow)
+        if (row is SnapshotTerminalRow or GroupTerminalRow or TerminalRow)
         {
             SetAllStatus("Terminals keep the label they were saved with"); // only Claude sessions can be named
             return;
@@ -1303,7 +1314,7 @@ public partial class MainWindow : Window
     private void ApplyNickname(string sessionId, string? name)
     {
         bool Same(string? id) => string.Equals(id, sessionId, StringComparison.OrdinalIgnoreCase);
-        foreach (var r in _currentRows.Where(r => Same(r.NameableSessionId))) r.Nickname = name;
+        foreach (var r in _currentItems.OfType<CurrentRow>().Where(r => Same(r.NameableSessionId))) r.Nickname = name;
         foreach (var r in _recentRows.Where(r => Same(r.NameableSessionId))) r.Nickname = name;
         if (SnapshotSessions.ItemsSource is System.Collections.IEnumerable snapRows)
             foreach (var r in snapRows.OfType<SnapshotSessionRow>().Where(r => Same(r.NameableSessionId))) r.Nickname = name;
@@ -1317,7 +1328,7 @@ public partial class MainWindow : Window
         List<string> folders;
         try
         {
-            var runningFolders = _currentRows.Select(r => r.ProjectDir).ToList(); // read on the UI thread
+            var runningFolders = OpenSessions.Select(r => r.ProjectDir).ToList(); // read on the UI thread
             folders = await Task.Run(() => RecentProjectFolders(runningFolders));
         }
         catch (Exception ex)

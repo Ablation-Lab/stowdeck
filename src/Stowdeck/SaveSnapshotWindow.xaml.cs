@@ -13,13 +13,13 @@ public partial class SaveSnapshotWindow : Window
 
     public Snapshot? Result { get; private set; }
 
-    public SaveSnapshotWindow(List<SaveCandidate> candidates)
+    public SaveSnapshotWindow(List<SaveCandidate> candidates, string? name = null)
     {
         InitializeComponent();
         _candidates = candidates;
         foreach (var c in _candidates) c.PropertyChanged += Candidate_PropertyChanged;
         List.ItemsSource = _candidates;
-        NameBox.Text = SessionQueries.DefaultSnapshotName(DateTimeOffset.Now);
+        NameBox.Text = name ?? SessionQueries.DefaultSnapshotName(DateTimeOffset.Now);
         Loaded += (_, _) => { NameBox.Focus(); NameBox.SelectAll(); };
         UpdateCount();
     }
