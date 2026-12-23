@@ -173,7 +173,7 @@ A group is a named, coloured set of sessions and terminals. It stays until you d
 
 **On the Current tab**
 - Groups come in your order, then **Not in a group**. Each heading shows what's open and closed. Click it to fold it: it then lists its sessions' names, and says how many are working or need you. **Fold all groups** folds or unfolds every group.
-- Closed sessions stay listed in grey with an **Open** button. **Open 2 closed** on the heading opens all of them. Sessions a folder rule added leave the list 7 days after they close; ones you added by hand stay.
+- Closed sessions stay listed in grey with an **Open** button. **Open 2 closed** on the heading opens all of them. Sessions a folder rule added leave the list when they've been closed for 7 days; ones you added by hand stay.
 - If a closed session's conversation file has gone, the row says **Can't resume: its conversation file has gone** and its button is **Remove**, which takes it out of the group.
 - **Save** saves just that group as a [snapshot](#snapshots-save-and-open-a-set-of-sessions).
 - The heading's **⋯** menu has **Rename and edit…**, **Move up**, **Move down** and **Delete group…**. Deleting a group asks first, and never touches its sessions: open windows stay open and every conversation is kept.
@@ -181,7 +181,7 @@ A group is a named, coloured set of sessions and terminals. It stays until you d
 
 **In Windows Terminal,** each group opens in its own window, with a tab per session in the group's colour. See [Settings](#settings).
 
-Groups are kept in `%APPDATA%\Stowdeck\groups.json`. If that file can't be read, Stowdeck says so, shows no groups and leaves the file as it is until you've corrected or moved it.
+Groups are kept in `%APPDATA%\Stowdeck\groups.json`. If that file can't be read, Stowdeck says so, shows no groups and leaves the file as it is until you've corrected or moved it. If just one group in it can't be used, that one is left out, with a message, and stays in the file.
 
 ### Showing an open session
 

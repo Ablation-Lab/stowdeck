@@ -233,6 +233,50 @@ public sealed class GroupOpenTests : IDisposable
         w.Close();
     });
 
+    [SkippableFact]
+    public Task ATerminalFromASnapshotOpensInItsGroupsWindowAfterItsCommandWasShown() => UiThread.Run(async () =>
+    {
+        Skip.If(Launcher.FindWindowsTerminal() == null, "Windows Terminal isn't installed.");
+        new AppSettings { OpenIn = OpenMode.WindowsTerminalTab }.Save();
+        var exe = Path.Combine(Environment.SystemDirectory, "where.exe");
+        new SnapshotStore(Path.Combine(_dir, "snapshots")).Save(new Snapshot { Name = "S", CreatedAt = DateTimeOffset.Now, Terminals = new()
+            { new() { Kind = "terminal", Label = "tool", ProjectDir = Folder(1), CommandLine = $"\"{exe}\" x", Group = new() { Id = "aaaa0001", Name = Hostile, Colour = "teal" } } } });
+        var w = await Open();
+        await w.LoadSnapshotsAsync(refreshRunning: true);
+        int boxes = 0;
+        w.ShowTerminalBox = box => { boxes++; Assert.Contains("where.exe", ((TerminalRunRow)box.List.Items[0]).CommandText); return false; };
+        await w.OpenFromSnapshotAsync(w.SnapshotSessions.Items.OfType<SnapshotRow>().ToList(), "this snapshot");
+        Assert.Equal((1, 0), (boxes, _started.Count)); // Cancel
+        w.ShowTerminalBox = box => { boxes++; box.Items.AddRange(box.List.Items.Cast<TerminalRunRow>().Select(r => r.ToLaunchItem())); return true; };
+        // Two clicks before the box is up: one box, one launch.
+        var rows = w.SnapshotSessions.Items.OfType<SnapshotRow>().ToList();
+        await Task.WhenAll(w.OpenFromSnapshotAsync(rows, "this snapshot"), w.OpenFromSnapshotAsync(rows, "this snapshot"));
+        Assert.Equal(2, boxes);
+        Assert.Contains("-w stowdeck-g-aaaa0001 new-tab ", Assert.Single(_started).Psi.Arguments);
+        Assert.DoesNotContain("calc", Visible(_started[0].Psi), StringComparison.OrdinalIgnoreCase);
+        w.Close();
+    });
+
+    [Fact]
+    public Task ARowThatShowsAsOpenAlwaysAsksAndASessionListedTwiceOpensOnce() => UiThread.Run(async () =>
+    {
+        Run(1);
+        var w = await Open();
+        var row = w.CurrentList.Items.OfType<CurrentRow>().Single();
+        _running.Clear(); // a scan that misses it
+        int asked = 0;
+        w.Answer = m => { asked++; return 1; };
+        await w.OpenRowAsync(row);
+        Assert.Equal((1, 0), (asked, _started.Count));
+
+        new SnapshotStore(Path.Combine(_dir, "snapshots")).Save(new Snapshot { Name = "S", CreatedAt = DateTimeOffset.Now, Sessions =
+            { new() { SessionId = G(2), ProjectDir = Folder(2) }, new() { SessionId = G(2).ToUpperInvariant(), ProjectDir = Folder(2) } } });
+        await w.LoadSnapshotsAsync(refreshRunning: true);
+        await w.OpenFromSnapshotAsync(w.SnapshotSessions.Items.OfType<SnapshotRow>().ToList(), "this snapshot");
+        Assert.Single(_started);
+        w.Close();
+    });
+
     /// <summary>The app's windows ask in Stowdeck's own box. Only start-up errors and a last resort use Windows'.</summary>
     [Fact]
     public void NoWindowUsesTheWindowsMessageBox()

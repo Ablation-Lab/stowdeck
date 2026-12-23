@@ -87,7 +87,7 @@ public sealed class GroupHeadingRow : Observable, IListRow
 }
 
 /// <summary>A terminal that's in a group, on the Current tab: running now, or closed and waiting to be opened again.</summary>
-public sealed class GroupTerminalRow : SessionRow, IListRow
+public sealed class GroupTerminalRow : SessionRow, IListRow, ITerminalRow
 {
     private SnapshotTerminal _saved;
     private TerminalSession? _live;
@@ -123,6 +123,7 @@ public sealed class GroupTerminalRow : SessionRow, IListRow
     public override bool IsDimmed => !IsOpen;
     public override bool IsOpen => _live != null;
     public override int? Pid => _live?.RootPid;
+    public long? ProcessCreated => _live?.RootCreated;
     public override bool CanOpen => !string.IsNullOrWhiteSpace(_saved.ProjectDir) && !FolderMissing;
     public override string OpenTooltip => FolderMissing ? "Can't open: its folder has gone"
         : _saved.CommandLine == null ? "Open the shell in this folder" : "Open a shell in this folder; you'll see the exact command before anything runs";

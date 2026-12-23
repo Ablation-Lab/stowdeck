@@ -149,7 +149,7 @@ public sealed class CurrentListingTests
     {
         var d = Groups(("Apps", new[] { 1 }));
         TerminalSession Live(int pid, string? command) => new() { RootPid = pid, RootName = "powershell.exe", ShellName = "PowerShell", CommandPath = command == null ? null : @"C:\n.exe", CommandLine = command, Folder = @"C:\a", StartedAt = T };
-        GroupRules.MoveTerminals(d, new[] { Live(5, "n.exe dev"), Live(5, "n.exe other") }.Select(t => TerminalCommands.ToSnapshot(t)), d.Groups[0].Id);
+        GroupRules.MoveTerminals(d, new[] { Live(5, "n.exe dev"), Live(5, "n.exe other") }.Select(t => (TerminalCommands.ToSnapshot(t), (string?)null)), d.Groups[0].Id);
         var rows = Build(d, new[] { Entry(1) }, null, Live(50, "n.exe dev"), Live(51, "n.exe unrelated"));
         Assert.Equal("[Apps: 2 open, 1 closed] | 1 | terminal PowerShell | closed terminal PowerShell", Show(rows));
         var (open, closed) = ((GroupTerminalRow)rows[2], (GroupTerminalRow)rows[3]);
@@ -168,6 +168,16 @@ public sealed class GroupWindowTests : IDisposable
     private readonly List<int> _running = new();
     private readonly List<Message> _asked = new();
     private int _answer;
+    private readonly List<Native.ProcEntry> _procs = new();
+    private readonly List<Native.ConsoleOwner> _consoles = new();
+
+    private void Shell(int pid, bool codex = false)
+    {
+        if (_procs.Count == 0) _procs.Add(new(5, 1, "WindowsTerminal.exe"));
+        _procs.Add(new(pid, 5, "cmd.exe"));
+        if (codex) _procs.Add(new(pid + 1, pid, "codex.exe"));
+        _consoles.Add(new(pid, Native.ConsoleKind.Pseudo));
+    }
 
     public GroupWindowTests()
     {
@@ -206,7 +216,8 @@ public sealed class GroupWindowTests : IDisposable
             Groups = Groups,
             Names = new NicknameStore(Path.Combine(_dir, "names.json")),
             Snapshots = new SnapshotStore(Path.Combine(_dir, "snapshots")),
-            Terminals = new TerminalScanner(new TerminalScanner.Source(() => Array.Empty<Native.ProcEntry>(), () => Array.Empty<Native.ConsoleOwner>(), _ => default, _ => null, _ => null, _ => false, 1, null)),
+            Terminals = new TerminalScanner(new TerminalScanner.Source(() => _procs, () => _consoles, p => new Native.ProcessFacts(@"C:\Tools\" + _procs.FirstOrDefault(x => x.Pid == p).ExeName, 1000 + p, null),
+                p => p % 10 == 1 ? "codex.exe" : "cmd.exe", _ => Folder(1), _ => false, 1, null)),
         });
         window.Answer = m => { _asked.Add(m); return _answer; };
         await window.RefreshCurrentAgainAsync();
@@ -410,4 +421,59 @@ public sealed class GroupWindowTests : IDisposable
         Assert.Equal("folder", Groups.Current.Groups[0].Sessions.Single().AddedBy);
         w.Close();
     });
+
+    [Fact]
+    public Task TerminalsMoveByTheirOwnEntryEvenWhenTheyLookAlike() => UiThread.Run(async () =>
+    {
+        Shell(20); Shell(30); Shell(40, codex: true);
+        string a = "", b = "";
+        Groups.Update(d =>
+        {
+            (a, b) = (GroupRules.Create(d, "A", "teal").Id, GroupRules.Create(d, "B", "pink").Id);
+            // Codex, saved when it was started another way: it's still the one that's running.
+            d.Find(a)!.Terminals.Add(new SnapshotTerminal { Kind = "terminal", Label = "Codex CLI", ProjectDir = Folder(1), Agent = "Codex CLI", CommandLine = "\"C:\\Tools\\codex.exe\" resume --last", Note = "mine" });
+            return true;
+        });
+        var w = await Open();
+        w.TabTerminals.IsChecked = true;
+        await w.RefreshTerminalsAsync();
+        var rows = w.TerminalList.Items.OfType<TerminalRow>().ToList();
+        Assert.Equal(new[] { null, null, a }, rows.Select(r => r.GroupId));
+
+        async Task Move(TerminalRow row, string to) { Click(Item(Item(w.BuildRowMenu(row, NoTools, null, new[] { row }), "Move to group"), to)); await w.RefreshCurrentAgainAsync(); await w.RefreshTerminalsAsync(); }
+        await Move(rows[0], "A");
+        await Move(rows[1], "B"); // the other Command Prompt in the same folder
+        Assert.Equal((2, 1), (Groups.Current.Find(a)!.Terminals.Count, Groups.Current.Find(b)!.Terminals.Count));
+
+        // New group… moves the entry a group already has; it doesn't make a second one.
+        w.ShowGroupBox = box => { box.NameBox.Text = "C"; return true; };
+        Click(Item(Item(w.BuildRowMenu(rows[2], NoTools, null, new[] { rows[2] }), "Move to group"), "New group…"));
+        await w.RefreshCurrentAgainAsync();
+        var c = Groups.Current.InOrder.Last();
+        Assert.Equal(("C", "mine"), (c.Name, c.Terminals.Single().Note));
+        Assert.Single(Groups.Current.Find(a)!.Terminals);
+        Assert.True(w.CurrentList.Items.OfType<GroupTerminalRow>().Single(r => r.GroupId == c.Id).IsOpen);
+        w.Close();
+    });
+
+    [Fact]
+    public Task AGroupThatCantBeUsedIsMentioned() => UiThread.Run(async () =>
+    {
+        File.WriteAllText(Groups.FilePath, """{ "groups": [ { "id": "abcd1234", "name": "Apps", "order": "2" } ] }""");
+        var w = await Open();
+        Assert.Equal(System.Windows.Visibility.Visible, w.GroupProblem.Visibility);
+        Assert.StartsWith("One group in your groups file can't be used", w.GroupProblem.Text);
+        Assert.Equal(System.Windows.Visibility.Collapsed, w.GroupHint.Visibility);
+        w.Close();
+    });
+
+    /// <summary>What a group remembers of a folder is only for showing: a closed session opens where its conversation says.</summary>
+    [Fact]
+    public void AFolderFromTheGroupsFileIsNeverOpened()
+    {
+        var row = new CurrentRow(new GroupSession { Id = G(1), Folder = @"C:\x & calc" }, new SessionInfo { SessionId = G(1), FilePath = "f", LastActive = DateTimeOffset.Now }, false, false);
+        Assert.Equal(@"C:\x & calc", row.ProjectDir);
+        Assert.False(row.CanOpen);
+        Assert.Null(row.ToLaunchItem());
+    }
 }

@@ -289,13 +289,16 @@ public sealed class CurrentRow : SessionRow, IListRow
     public bool FileGone => !IsOpen && _fileGone;
 
     /// <summary>Only a session with an ID and a conversation file can be resumed.</summary>
-    public override bool CanOpen => ProjectDir != null && SessionId != null && Info != null;
+    public override bool CanOpen => LaunchFolder != null && SessionId != null && Info != null;
+    /// <summary>Only ever a folder Claude Code recorded. The one a group remembers is just for showing: its file can be edited.</summary>
+    private string? LaunchFolder => Info?.ProjectDir ?? Running?.Cwd;
     public override string OpenTooltip =>
         CanOpen ? IsOpen ? "Open this session in a new window (it's already running, so you'll be asked first)" : "Open this session in a new window"
         : FileGone ? "Can't open: its conversation file has gone"
+        : Info != null ? "Can't open: the session's folder isn't known"
         : Running?.State is RunState.Unmatched or RunState.Starting ? "Can't open: this process isn't matched to a session ID"
         : "Can't open: the session has no messages yet, so there's nothing to resume";
-    public override LaunchItem? ToLaunchItem() => CanOpen ? new LaunchItem(ProjectDir!, SessionId, FolderName, Nickname) : null;
+    public override LaunchItem? ToLaunchItem() => CanOpen ? new LaunchItem(LaunchFolder!, SessionId, Fmt.FolderName(LaunchFolder), Nickname) : null;
 
     public override string ButtonText => FileGone ? "Remove" : base.ButtonText;
     public override bool CanPress => FileGone || base.CanPress;

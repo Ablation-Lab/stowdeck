@@ -46,6 +46,10 @@ public partial class GroupWindow : Window
     /// <summary>The folders whose new sessions join by themselves (none when the box isn't ticked).</summary>
     public IReadOnlyList<string> Folders => RuleBox.IsChecked == true ? RuleFolders() : Array.Empty<string>();
 
+    /// <summary>What saving would add to and take from the rule as it was when the box opened.</summary>
+    public IReadOnlyList<string> AddedFolders => Folders.Where(f => !_ruleBefore.Any(b => FolderPath.Same(b, f))).ToList();
+    public IReadOnlyList<string> RemovedFolders => _ruleBefore.Where(b => !Folders.Any(f => FolderPath.Same(b, f))).ToList();
+
     /// <param name="group">The group to edit, or null for a new one.</param>
     /// <param name="ruleElsewhere">The name of another group whose rule covers a folder already.</param>
     /// <param name="terminals">How many terminals will be added as well.</param>

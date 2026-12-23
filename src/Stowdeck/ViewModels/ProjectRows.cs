@@ -16,6 +16,13 @@ public interface IOpenableRow
     LaunchItem? ToLaunchItem();
 }
 
+/// <summary>A row for a terminal that isn't Claude Code: on Terminals, in a group on Current, or in a snapshot.</summary>
+public interface ITerminalRow : IOpenableRow
+{
+    /// <summary>When its process started, so a process that got the same PID later isn't taken for it.</summary>
+    long? ProcessCreated { get; }
+}
+
 /// <summary>A row with a project folder: its menu has the project's tools, and git work shows under the folder.</summary>
 public interface IProjectRow
 {

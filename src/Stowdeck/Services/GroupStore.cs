@@ -82,6 +82,27 @@ public sealed class GroupStore
         }
     }
 
+    /// <summary>
+    /// Reads the file's text strictly. A byte that isn't valid (a file saved as "ANSI", say) would otherwise turn into a
+    /// replacement character, and the next save would make that permanent. The same goes for text that couldn't be written back.
+    /// </summary>
+    private static GroupData Parse(byte[] bytes)
+    {
+        string text;
+        try
+        {
+            text = bytes is [0xEF, 0xBB, 0xBF, ..] ? new UTF8Encoding(false, true).GetString(bytes, 3, bytes.Length - 3)
+                : bytes is [0xFF, 0xFE, ..] ? new UnicodeEncoding(false, false, true).GetString(bytes, 2, bytes.Length - 2)
+                : bytes is [0xFE, 0xFF, ..] ? new UnicodeEncoding(true, false, true).GetString(bytes, 2, bytes.Length - 2)
+                : new UTF8Encoding(false, true).GetString(bytes);
+        }
+        catch (DecoderFallbackException) { throw new JsonException("it isn't saved as UTF-8 text"); }
+        var data = JsonSerializer.Deserialize<GroupData>(text, Json) ?? throw new JsonException("it's empty");
+        try { Copy(data); }
+        catch (Exception ex) { throw new JsonException("it has text that can't be saved again: " + ex.Message); }
+        return data;
+    }
+
     private static GroupData Copy(GroupData d) => JsonSerializer.Deserialize<GroupData>(JsonSerializer.SerializeToUtf8Bytes(d, Json), Json)!;
 
     private Stamp Look()
@@ -108,7 +129,7 @@ public sealed class GroupStore
         {
             if (!now.Exists) _data = new();
             else if (now.Length > MaxBytes) throw new JsonException("it's larger than 4 MB");
-            else _data = JsonSerializer.Deserialize<GroupData>(File.ReadAllText(_path, Encoding.UTF8), Json) ?? throw new JsonException("it's empty");
+            else _data = Parse(File.ReadAllBytes(_path));
             _problem = null;
             _stamp = now;
         }
@@ -143,7 +164,8 @@ public sealed class GroupStore
             }
             var written = StampOf(tmp); // the swap keeps the time and size
             if (Look() != expected) { File.Delete(tmp); return null; }
-            File.Move(tmp, _path, overwrite: true);
+            try { File.Move(tmp, _path, overwrite: expected.Exists); }
+            catch (IOException) when (!expected.Exists && File.Exists(_path)) { File.Delete(tmp); return null; } // someone made one just now
             return written;
         }
         catch

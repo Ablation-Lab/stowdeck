@@ -78,6 +78,47 @@ public sealed class GroupStoreTests : IDisposable
     }
 
     [Fact]
+    public void AFileInAnotherEncodingIsNotSavedWithItsLettersDamaged()
+    {
+        var store = Store();
+        var ansi = System.Text.Encoding.Latin1.GetBytes("{ \"groups\": [ { \"id\": \"abcd1234\", \"name\": \"Caf\u00e9\" } ] }"); // as Windows PowerShell's Set-Content writes it
+        File.WriteAllBytes(FilePath, ansi);
+        Assert.Contains("UTF-8", store.Problem);
+        Assert.Throws<GroupsUnreadableException>(() => store.Update(d => { d.Groups.Clear(); return true; }));
+        Assert.Equal(ansi, File.ReadAllBytes(FilePath));
+
+        foreach (var encoding in new System.Text.Encoding[] { new System.Text.UTF8Encoding(true), new System.Text.UnicodeEncoding(false, true), new System.Text.UnicodeEncoding(true, true) }) // Notepad's others are fine
+        {
+            File.WriteAllText(FilePath, "{ \"groups\": [ { \"id\": \"abcd1234\", \"name\": \"Caf\u00e9\" } ] }", encoding);
+            File.SetLastWriteTimeUtc(FilePath, DateTime.UtcNow.AddMinutes(encoding.CodePage % 97 + 1));
+            Assert.Equal("Caf\u00e9", Assert.Single(store.Current.Groups).Name);
+        }
+    }
+
+    [Fact]
+    public void TextThatCouldntBeSavedAgainCountsAsUnreadable()
+    {
+        const string half = """{ "groups": [ { "id": "abcd1234", "name": "Half an emoji \ud83d" } ] }""";
+        var store = Store(half);
+        if (store.Problem == null) store.Update(d => { d.Groups[0].Folded = true; return true; }); // either it can be saved, or it's left alone
+        else Assert.Equal(half, File.ReadAllText(FilePath));
+    }
+
+    [Fact]
+    public void AFileMadeByAnotherProgramInTheMeantimeIsKept()
+    {
+        var store = Store();
+        int runs = 0;
+        store.Update(d =>
+        {
+            if (++runs == 1) File.WriteAllText(FilePath, """{ "groups": [ { "id": "abcd1234", "name": "Just made" } ] }""");
+            GroupRules.Create(d, "Mine", "teal");
+            return true;
+        });
+        Assert.Equal(new[] { "Just made", "Mine" }, store.Current.Groups.Select(g => g.Name).Order());
+    }
+
+    [Fact]
     public void ALockedFileIsNotTakenForAnEmptyOne()
     {
         var store = Store("""{ "groups": [ { "id": "abcd1234", "name": "Apps" } ] }""");

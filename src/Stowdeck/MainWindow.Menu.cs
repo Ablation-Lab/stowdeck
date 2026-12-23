@@ -86,7 +86,7 @@ public partial class MainWindow
             if (r.IsOpen)
             {
                 AddItem(menu, "Show window", "Enter", () => _ = ShowRowAsync(r));
-                if (row is not (TerminalRow or GroupTerminalRow)) AddItem(menu, "Open a second copy…", "", () => _ = OpenRowAsync(r), r.CanOpen, r.CanOpen ? "Two windows on one conversation can mix up its history, so you're asked first" : r.OpenTooltip);
+                if (row is not ITerminalRow) AddItem(menu, "Open a second copy…", "", () => _ = OpenRowAsync(r), r.CanOpen, r.CanOpen ? "Two windows on one conversation can mix up its history, so you're asked first" : r.OpenTooltip);
             }
             else if (row is CurrentRow { FileGone: true } gone) AddItem(menu, "Remove from group", "", () => RemoveFromGroup(gone));
             else AddItem(menu, "Open", "Enter", () => _ = OpenRowAsync(r), r.CanOpen, r.OpenTooltip);

@@ -52,6 +52,16 @@ internal static class WindowFinder
         return null;
     }
 
+    /// <summary>
+    /// The window of a terminal that was running at the last scan. Not running: that process has ended, or another one has
+    /// its PID now, and then no window is looked for.
+    /// </summary>
+    public static (bool Running, FoundWindow? Window) FindTerminal(int? pid, long? created, Source? source = null)
+    {
+        if (pid is not { } root || created == null || (source ?? Source.Live).Query(root).CreationFileTimeUtc != created) return (false, null);
+        return (true, Find(root, source));
+    }
+
     private static FoundWindow? Resolve(Native.ConsoleOwner owner, IReadOnlyList<Native.ConsoleOwner> all, Source src)
     {
         if (owner.Hwnd == IntPtr.Zero) return null;

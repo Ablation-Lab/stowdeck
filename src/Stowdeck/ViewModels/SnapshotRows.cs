@@ -163,8 +163,9 @@ public sealed class SnapshotSessionRow : SnapshotRow, INameableRow
 }
 
 /// <summary>A terminal in a snapshot, listed with the Claude sessions of its group.</summary>
-public sealed class SnapshotTerminalRow : SnapshotRow
+public sealed class SnapshotTerminalRow : SnapshotRow, ITerminalRow
 {
+    public long? ProcessCreated { get; set; }
     public required SnapshotTerminal Terminal { get; init; }
 
     public override SnapshotGroup? Group => Terminal.Group?.Usable;

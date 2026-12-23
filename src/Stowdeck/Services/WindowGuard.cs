@@ -61,6 +61,10 @@ public static class WindowGuard
         }
     }
 
+    /// <summary>A click on Show that found no window to act on is logged as well.</summary>
+    public static void LogNotFound(int? pid, string? sessionId, bool running) =>
+        LaunchGuard.LogEvent("SHOW", $"window=(none)  pid={pid?.ToString() ?? "?"}  session={(SessionStore.IsValidSessionId(sessionId) ? sessionId : "(none)")}  result={(running ? "not found" : "not running")}");
+
     public static ShowOutcome BringForward(FoundWindow window, string? sessionId,
         [CallerMemberName] string caller = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
         BringForward(window, sessionId, Actions.Live, $"{System.IO.Path.GetFileName(file)}:{line} {caller}");

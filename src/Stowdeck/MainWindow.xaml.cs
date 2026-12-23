@@ -477,7 +477,7 @@ public partial class MainWindow : Window
     // ============================================================ terminals
 
     /// <summary>Starts a terminal scan, or returns the one in flight. Read-only, a few milliseconds.</summary>
-    private Task RefreshTerminalsAsync()
+    internal Task RefreshTerminalsAsync()
     {
         if (_terminalRefresh is { IsCompleted: false }) return _terminalRefresh;
         return _terminalRefresh = RefreshTerminalsCoreAsync();
@@ -805,10 +805,11 @@ public partial class MainWindow : Window
     /// the button that triggered it; it opens the launch scope that <see cref="LaunchGuard"/> requires, so
     /// nothing else can launch. Sessions open as PowerShell windows or Windows Terminal tabs per Settings.
     /// </summary>
-    private async Task<LaunchResult?> ReopenAsync(List<LaunchItem> items, string userAction)
+    /// <param name="shownOpen">The row it came from shows the session as open: ask about a second copy whatever the scan says.</param>
+    private async Task<LaunchResult?> ReopenAsync(List<LaunchItem> items, string userAction, bool shownOpen = false)
     {
         if (items.Count == 0 || _launching) return null;
-        items = InGroupWindows(items);
+        items = InGroupWindows(items.DistinctBy(i => i.SessionId?.ToLowerInvariant() ?? (object)i)); // the same session listed twice opens once
         _launching = true;
         bool single = items.Count == 1;
         try
@@ -816,7 +817,7 @@ public partial class MainWindow : Window
             var running = await ScanRunningIdsAsync();
             var preSkipped = new List<string>();
 
-            var already = items.Where(i => i.SessionId != null && running.Contains(i.SessionId)).ToList();
+            var already = items.Where(i => i.SessionId != null && (shownOpen || running.Contains(i.SessionId))).ToList();
             if (already.Count > 0 && single)
             {
                 if (Ask(OpenQuestions.SecondCopy(already[0].Title ?? already[0].Label)) != 0)
@@ -997,7 +998,7 @@ public partial class MainWindow : Window
             Ask(Message.Note("This can't be opened", Sentence(reason)));
             return;
         }
-        await ReopenAsync(new List<LaunchItem> { item }, LaunchGuard.Open);
+        await ReopenAsync(new List<LaunchItem> { item }, LaunchGuard.Open, shownOpen: openable is { IsOpen: true });
     }
 
     /// <summary>
@@ -1017,9 +1018,8 @@ public partial class MainWindow : Window
         if (plan.IsPlainShell && !plan.StillRunning) items = new List<LaunchItem> { new TerminalRunRow(plan).ToLaunchItem() };
         else
         {
-            var dlg = new TerminalRunWindow(new[] { plan }, 0, "Open") { Owner = this };
-            if (dlg.ShowDialog() != true || dlg.Items.Count == 0) return;
-            items = dlg.Items;
+            if (await ConfirmTerminalsAsync(new[] { terminal }, 0, "") is not { Count: > 0 } confirmed) return;
+            items = confirmed;
         }
         if (row is GroupTerminalRow { GroupId: { } groupId }) items = InGroup(items, _groups.Current.Find(groupId));
         await ReopenAsync(items, LaunchGuard.Open);

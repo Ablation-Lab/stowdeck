@@ -15,8 +15,6 @@ namespace Stowdeck;
 public partial class MainWindow
 {
     private readonly GroupStore _groups;
-    /// <summary>Sessions seen open since Stowdeck started, to tell when one has just closed.</summary>
-    private readonly HashSet<string> _seenOpen = new(StringComparer.OrdinalIgnoreCase);
     private string? _groupSaveProblem;
 
     private IEnumerable<GroupHeadingRow> Headings => _currentItems.OfType<GroupHeadingRow>();
@@ -29,26 +27,28 @@ public partial class MainWindow
         var running = SessionQueries.GetRunning(_scanner, _store);
         var open = running.Where(e => SessionStore.IsValidSessionId(e.Running.SessionId))
             .Select(e => new GroupMember(e.Running.SessionId!, e.ProjectDir, e.Running.Name ?? e.Info?.Title, e.Info?.Started ?? e.Running.StartedAt)).ToList();
-        KeepGroupsInStep(open);
+        // Each member is looked up several times over: read each only once per refresh.
+        var looked = new Dictionary<string, CurrentListing.ClosedSession>(StringComparer.OrdinalIgnoreCase);
+        CurrentListing.ClosedSession Look(string id, string? folder)
+        {
+            if (looked.TryGetValue(id, out var known)) return known;
+            var file = _store.FindFile(id, folder, settle: true);
+            return looked[id] = new CurrentListing.ClosedSession(file == null ? null : _store.GetSessionFromFile(file), file != null);
+        }
+        KeepGroupsInStep(open, (id, folder) => Look(id, folder).Info);
         var data = _groups.Current;
         var terminals = data.Groups.Any(g => g.Terminals.Count > 0) ? _terminalScanner.Scan() : new List<TerminalSession>();
         int days = data.Groups.Count > 0 ? CleanupNotice.ReadDays() : 0;
-        var inputs = new CurrentListing.Inputs(data, running, ClosedMember, terminals, _names.Get, FolderProbe.Exists)
+        var inputs = new CurrentListing.Inputs(data, running, e => Look(e.Id, e.Folder), terminals, _names.Get, FolderProbe.Exists)
             { Cleanup = file => CleanupNotice.ForFile(file, days, DateTimeOffset.Now) };
         return (CurrentListing.Build(inputs), running);
     }
 
-    private CurrentListing.ClosedSession ClosedMember(GroupSession entry)
-    {
-        var file = _store.FindFile(entry.Id, entry.Folder);
-        return new CurrentListing.ClosedSession(file == null ? null : _store.GetSessionFromFile(file), file != null);
-    }
-
-    private void KeepGroupsInStep(IReadOnlyCollection<GroupMember> open)
+    private void KeepGroupsInStep(IReadOnlyCollection<GroupMember> open, Func<string, string?, SessionInfo?> lookup)
     {
         try
         {
-            _groups.Update(d => GroupRules.Maintain(d, open, (id, folder) => _store.GetSession(id, folder), _seenOpen, DateTimeOffset.Now));
+            _groups.Update(d => GroupRules.Maintain(d, open, lookup, DateTimeOffset.Now));
             _groupSaveProblem = null;
         }
         catch (GroupsUnreadableException) { } // shown above the list (GroupStore.Problem)
@@ -62,7 +62,9 @@ public partial class MainWindow
     /// <summary>What the Current tab says about groups: a problem with the file, the hint while there are none, and Fold all.</summary>
     private void ShowGroupState()
     {
-        var problem = _groups.Problem ?? (_groupSaveProblem == null ? null : "Your groups couldn't be saved: " + _groupSaveProblem);
+        int refused = _groups.Current.Groups.Refused.Count;
+        var problem = _groups.Problem ?? (_groupSaveProblem != null ? "Your groups couldn't be saved: " + _groupSaveProblem
+            : refused > 0 ? $"{(refused == 1 ? "One group" : $"{refused} groups")} in your groups file can't be used, so {(refused == 1 ? "it isn't" : "they aren't")} shown. Nothing has been removed from the file: {_groups.FilePath}" : null);
         GroupProblem.Text = problem ?? "";
         GroupProblem.Visibility = problem == null ? Visibility.Collapsed : Visibility.Visible;
         bool any = Headings.Any();
@@ -142,20 +144,33 @@ public partial class MainWindow
     private void MoveTo(IReadOnlyCollection<object> rows, string? groupId)
     {
         var members = rows.Select(MemberOf).OfType<GroupMember>().ToList();
-        // A running terminal that a group already holds is moved as that entry, not added a second time.
-        var data = _groups.Current;
-        var terminals = rows.Select(r => r is TerminalRow t ? SavedFor(t, data) ?? TerminalOf(t) : TerminalOf(r)).OfType<SnapshotTerminal>().ToList();
-        int n = members.Count + terminals.Count;
-        if (n == 0) return;
-        bool Change(GroupData d) => GroupRules.Move(d, members, groupId, DateTimeOffset.Now) | GroupRules.MoveTerminals(d, terminals, groupId);
-        if (!ChangeGroups(Change)) return;
+        var terminals = TerminalsToMove(rows);
+        if (members.Count + terminals.Count == 0) return;
+        int n = 0;
+        if (!ChangeGroups(d =>
+            {
+                n = members.Count(m => GroupRules.GroupOf(d, m.Id)?.Id != groupId) + GroupRules.MoveTerminals(d, terminals, groupId);
+                return GroupRules.Move(d, members, groupId, DateTimeOffset.Now) || n > 0;
+            })) return;
         if (groupId != null && _groups.Current.Find(groupId) == null) { SetAllStatus("That group isn't there any more"); return; }
-        var what = n == 1 ? $"“{(rows.First() as IOpenableRow)?.MainLabel ?? terminals.FirstOrDefault()?.Label}”" : terminals.Count == 0 ? $"{n} sessions" : $"{n} rows";
+        if (n == 0) return; // everything was there already
+        var what = rows.Count == 1 ? $"“{(rows.First() as IOpenableRow)?.MainLabel}”" : SnapshotListItem.Count(n, terminals.Count == 0 ? "session" : members.Count == 0 ? "terminal" : "row");
         SetAllStatus(groupId == null ? $"Took {what} out of {(n == 1 ? "its group" : "their groups")}" : $"Moved {what} to {_groups.Current.Find(groupId)?.Name}");
     }
 
-    private SnapshotTerminal? SavedFor(TerminalRow row, GroupData data) =>
-        GroupRules.MatchTerminals(data, _terminalRows, r => TerminalCommands.ToSnapshot(r.Session)).FirstOrDefault(m => m.Live == row).Saved;
+    /// <summary>
+    /// The terminals among these rows, each with the group that holds it now. A running one that a group already has is
+    /// that group's entry (it may have been saved with other arguments), so it's moved, never copied.
+    /// </summary>
+    private List<(SnapshotTerminal Terminal, string? From)> TerminalsToMove(IEnumerable<object> rows)
+    {
+        var held = GroupRules.MatchTerminals(_groups.Current, _terminalRows, r => TerminalCommands.ToSnapshot(r.Session)).Where(m => m.Live != null)
+            .ToDictionary(m => m.Live!, m => (m.Saved, (string?)m.Group.Id));
+        return rows.Select(r => r is GroupTerminalRow g ? (g.Saved, g.GroupId)
+                : r is TerminalRow t && held.TryGetValue(t, out var h) ? h
+                : (TerminalOf(r)!, (string?)null))
+            .Where(x => x.Item1 != null).ToList();
+    }
 
     /// <summary>The Move to group menu: the groups with their colours, a new one, or none.</summary>
     private void AddMoveMenu(ItemsControl menu, IReadOnlyList<object> rows)
@@ -199,7 +214,7 @@ public partial class MainWindow
     {
         if (_groups.Problem is { } problem) { Ask(Message.Note("Groups can't be used right now", problem)); return; }
         var data = _groups.Current;
-        var terminals = selected.Select(TerminalOf).OfType<SnapshotTerminal>().ToList();
+        var terminals = TerminalsToMove(selected);
         var box = new GroupWindow(null, Candidates(null, selected, data), GroupColours.Next(data.Groups.Select(g => g.Colour)), RuleElsewhere(data, null), terminals.Count);
         if (IsVisible) box.Owner = this;
         if (!ShowGroupBox(box)) return;
@@ -208,7 +223,7 @@ public partial class MainWindow
                 var g = GroupRules.Create(d, box.GroupName, box.Colour);
                 GroupRules.Move(d, box.Ticked.Select(c => c.Member), g.Id, DateTimeOffset.Now);
                 GroupRules.MoveTerminals(d, terminals, g.Id);
-                GroupRules.SetFolders(d, g, box.Folders, DateTimeOffset.Now);
+                GroupRules.ChangeFolders(d, g, box.AddedFolders, box.RemovedFolders, DateTimeOffset.Now);
                 return true;
             }))
             SetAllStatus($"Created {box.GroupName}");
@@ -231,7 +246,7 @@ public partial class MainWindow
                 GroupRules.Move(d, box.Unticked.Select(c => c.Member), null, DateTimeOffset.Now);
                 // Only the newly ticked: one a folder rule added stays rule-added unless you move it yourself.
                 GroupRules.Move(d, box.Ticked.Select(c => c.Member).Where(m => GroupRules.GroupOf(d, m.Id) != g), id, DateTimeOffset.Now);
-                GroupRules.SetFolders(d, g, box.Folders, DateTimeOffset.Now);
+                GroupRules.ChangeFolders(d, g, box.AddedFolders, box.RemovedFolders, DateTimeOffset.Now); // only what you changed in the box
                 return true;
             }))
             SetAllStatus(found ? $"Saved {box.GroupName}" : "That group isn't there any more");
@@ -283,12 +298,36 @@ public partial class MainWindow
         var terminals = rows.OfType<GroupTerminalRow>().Select(r => r.Saved).ToList();
         if (terminals.Count > 0)
         {
-            var dlg = new TerminalRunWindow(PlansFor(terminals, await LiveTerminalsAsync()), items.Count, "Open", "this group") { Owner = this };
-            if (dlg.ShowDialog() != true) return;
-            items.AddRange(InGroup(dlg.Items, _groups.Current.Find(id)));
+            if (await ConfirmTerminalsAsync(terminals, items.Count, "this group") is not { } confirmed) return;
+            items.AddRange(InGroup(confirmed, _groups.Current.Find(id)));
         }
         if (await ReopenAsync(items, LaunchGuard.OpenGroup) != null) _ = RefreshCurrentAgainAsync();
     }
+
+    private bool _confirming;
+
+    /// <summary>
+    /// The box that shows each terminal's exact command. Returns the ticked ones, or null for Cancel. One box at a time: a
+    /// second click while it's being prepared does nothing.
+    /// </summary>
+    private async Task<List<LaunchItem>?> ConfirmTerminalsAsync(IReadOnlyList<SnapshotTerminal> terminals, int sessions, string from)
+    {
+        if (_confirming) return null;
+        _confirming = true;
+        try
+        {
+            var dlg = new TerminalRunWindow(PlansFor(terminals, await LiveTerminalsAsync()), sessions, "Open", from);
+            if (IsVisible) dlg.Owner = this;
+            return ShowTerminalBox(dlg) ? dlg.Items : null;
+        }
+        finally
+        {
+            _confirming = false;
+        }
+    }
+
+    /// <summary>Asks for the terminal box's answer; replaced in tests.</summary>
+    internal Func<TerminalRunWindow, bool> ShowTerminalBox { get; set; } = w => w.ShowDialog() == true;
 
     private static List<LaunchItem> InGroup(IEnumerable<LaunchItem> items, SessionGroup? group) =>
         items.Select(i => i with { Group = LaunchGroup.From(group) }).ToList();

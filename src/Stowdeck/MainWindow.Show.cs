@@ -30,15 +30,16 @@ public partial class MainWindow
         var (pid, id) = (row.Pid, row.NameableSessionId);
         try
         {
-            bool terminal = row is TerminalRow or GroupTerminalRow;
+            var terminal = row as ITerminalRow;
             var (running, window) = await Task.Run(() =>
             {
-                if (terminal) return (true, pid is { } root ? WindowFinder.Find(root) : null);
+                if (terminal != null) return WindowFinder.FindTerminal(pid, terminal.ProcessCreated);
                 var now = _scanner.Scan();
                 // This row's own process if it's still that session (a second copy has another), else wherever it runs now.
                 var match = now.FirstOrDefault(r => r.Pid == pid && (id == null || Same(r.SessionId, id))) ?? (id == null ? null : now.FirstOrDefault(r => Same(r.SessionId, id)));
                 return (match != null, match == null ? null : WindowFinder.Find(match.Pid));
             });
+            if (window == null) WindowGuard.LogNotFound(pid, id, running);
             var outcome = window == null ? (ShowOutcome?)null : WindowGuard.BringForward(window, id);
             if (outcome is ShowOutcome.Shown or ShowOutcome.KeptBehind) SetAllStatus(ShowText.Done(label, window!, outcome.Value));
             else

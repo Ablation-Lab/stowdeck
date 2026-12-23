@@ -41,18 +41,34 @@ public static class GroupRules
         foreach (var m in sessions)
         {
             if (!SessionStore.IsValidSessionId(m.Id)) continue;
-            foreach (var g in data.Groups.Where(g => g != target)) changed |= g.Sessions.RemoveAll(s => Same(s.Id, m.Id)) > 0;
-            if (!data.ByHand.Any(h => Same(h.Id, m.Id))) { data.ByHand.Add(new HandledSession { Id = m.Id, At = now }); changed = true; }
+            GroupSession? moved = null; // its entry comes along, with any fields of yours in it
+            foreach (var g in data.Groups.Where(g => g != target))
+                foreach (var entry in g.Sessions.Where(s => Same(s.Id, m.Id)).ToList())
+                {
+                    moved ??= entry;
+                    g.Sessions.Remove(entry);
+                    changed = true;
+                }
+            changed |= NoteByHand(data, m.Id, now);
             if (target == null) continue;
             var existing = target.Sessions.FirstOrDefault(s => Same(s.Id, m.Id));
             if (existing == null)
             {
-                target.Sessions.Add(new GroupSession { Id = m.Id, AddedBy = GroupSession.Hand, AddedAt = now, Folder = m.Folder, Title = m.Title });
+                moved ??= new GroupSession { Id = m.Id, Folder = m.Folder, Title = m.Title };
+                (moved.AddedBy, moved.AddedAt) = (GroupSession.Hand, now);
+                target.Sessions.Add(moved);
                 changed = true;
             }
             else if (existing.AddedBy != GroupSession.Hand) { existing.AddedBy = GroupSession.Hand; changed = true; }
         }
         return changed;
+    }
+
+    private static bool NoteByHand(GroupData data, string id, DateTimeOffset at)
+    {
+        if (data.ByHand.Any(h => Same(h.Id, id))) return false;
+        data.ByHand.Add(new HandledSession { Id = id, At = at });
+        return true;
     }
 
     /// <summary>
@@ -61,21 +77,23 @@ public static class GroupRules
     /// </summary>
     /// <param name="open">Sessions running now that have an ID.</param>
     /// <param name="lookup">What a session's transcript says (null when it has gone).</param>
-    /// <param name="seenOpen">Sessions seen open since Stowdeck started; added to here.</param>
-    public static bool Maintain(GroupData data, IReadOnlyCollection<GroupMember> open, Func<string, string?, SessionInfo?> lookup,
-        ISet<string> seenOpen, DateTimeOffset now)
+    public static bool Maintain(GroupData data, IReadOnlyCollection<GroupMember> open, Func<string, string?, SessionInfo?> lookup, DateTimeOffset now)
     {
         if (data.Groups.Count == 0) return false;
         bool changed = false;
         var openIds = open.Select(o => o.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        // The conversation a session went on in, followed to the last one that exists. Null when it didn't, or when the
+        // records lead round in a circle.
         string? Continuation(string id, string? folder)
         {
             var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { id };
             string current = id;
             for (int i = 0; i < MaxContinuations; i++)
             {
-                if (lookup(current, folder)?.ContinuedIn is not { } next || !SessionStore.IsValidSessionId(next) || !visited.Add(next)) break;
+                if (lookup(current, folder)?.ContinuedIn is not { } next || !SessionStore.IsValidSessionId(next)) break;
+                if (!visited.Add(next)) return null;
+                if (!openIds.Contains(next) && lookup(next, folder) == null) break; // not there (yet)
                 current = next;
             }
             return Same(current, id) ? null : current;
@@ -86,22 +104,32 @@ public static class GroupRules
             foreach (var entry in group.Sessions.ToList())
             {
                 if (openIds.Contains(entry.Id) || Continuation(entry.Id, entry.Folder) is not { } next) continue;
-                if (!openIds.Contains(next) && lookup(next, entry.Folder) == null) continue; // the new one isn't there (yet): keep the old
-                if (GroupOf(data, next) == null) entry.Id = next;
-                else group.Sessions.Remove(entry); // the new one already has a place
+                bool byHand = data.ByHand.Any(h => Same(h.Id, next));
+                var holder = GroupOf(data, next);
+                if (holder == null && byHand) continue; // you took the new one out: it isn't put back, and the old one stays
+                if (holder?.Sessions.First(s => Same(s.Id, next)) is { } already)
+                {
+                    // Where it is by your choice, or as firmly as here, it stays. A rule that was quicker gives way to your choice.
+                    if (already.AddedBy == GroupSession.Hand || entry.AddedBy != GroupSession.Hand)
+                    {
+                        group.Sessions.Remove(entry);
+                        changed = true;
+                        continue;
+                    }
+                    holder.Sessions.Remove(already);
+                }
+                if (data.ByHand.Any(h => Same(h.Id, entry.Id))) NoteByHand(data, next, now);
+                entry.Id = next;
                 entry.ClosedAt = null;
                 changed = true;
             }
+        // One you took out stays out when it goes on under a new ID.
         foreach (var handled in data.ByHand.ToList())
-            if (!openIds.Contains(handled.Id) && Continuation(handled.Id, null) is { } next && !data.ByHand.Any(h => Same(h.Id, next)))
-            {
-                data.ByHand.Add(new HandledSession { Id = next, At = handled.At });
-                changed = true;
-            }
+            if (!openIds.Contains(handled.Id) && GroupOf(data, handled.Id) == null && Continuation(handled.Id, null) is { } next)
+                changed |= NoteByHand(data, next, handled.At);
 
         foreach (var session in open)
         {
-            seenOpen.Add(session.Id);
             if (GroupOf(data, session.Id) != null || RuleFor(data, session) is not { } group) continue;
             group.Sessions.Add(new GroupSession { Id = session.Id, AddedBy = GroupSession.FolderRule, AddedAt = now, Folder = session.Folder, Title = session.Title });
             changed = true;
@@ -115,15 +143,20 @@ public static class GroupRules
                     if (entry.ClosedAt != null) { entry.ClosedAt = null; changed = true; }
                     continue;
                 }
-                if (entry.ClosedAt == null)
+                var info = lookup(entry.Id, entry.Folder);
+                if (entry.ClosedAt is not { } closed)
                 {
-                    var info = lookup(entry.Id, entry.Folder);
-                    entry.ClosedAt = seenOpen.Contains(entry.Id) ? now : info?.LastActive ?? now;
+                    // From when it was first found closed, not from its last message: one that sat idle for a week before a
+                    // restart is still wanted after it. (A scan that misses it for a moment is put right by the next one.)
+                    entry.ClosedAt = now;
                     entry.Folder = info?.ProjectDir ?? entry.Folder;
                     entry.Title = info?.Title ?? entry.Title;
                     changed = true;
+                    continue;
                 }
-                if (entry.AddedBy == GroupSession.FolderRule && now - entry.ClosedAt > FolderAddedStays)
+                // It may have been used again while Stowdeck wasn't looking.
+                if (info?.LastActive is { } used && used > closed) closed = used;
+                if (entry.AddedBy == GroupSession.FolderRule && now - closed > FolderAddedStays)
                 {
                     group.Sessions.Remove(entry);
                     changed = true;
@@ -159,16 +192,23 @@ public static class GroupRules
     }
 
     /// <summary>
-    /// Sets a group's folder rule to exactly these folders. One already in the rule keeps its start date; a new one counts
-    /// from now, so sessions that were there before aren't pulled in. A folder has one rule, so other groups give theirs up.
+    /// Adds and removes folders in a group's rule; the others in it stay as they are. A new one counts from now, so sessions
+    /// that were there before aren't pulled in. A folder has one rule, so another group gives up one that's added here.
     /// </summary>
-    public static void SetFolders(GroupData data, SessionGroup group, IEnumerable<string> folders, DateTimeOffset now)
+    public static void ChangeFolders(GroupData data, SessionGroup group, IEnumerable<string> add, IEnumerable<string> remove, DateTimeOffset now)
     {
-        var wanted = folders.Select(FolderPath.Normalise).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        group.Folders.RemoveAll(f => !wanted.Any(w => FolderPath.Same(w, f.Path)));
-        foreach (var w in wanted.Where(w => !group.Folders.Any(f => FolderPath.Same(w, f.Path)))) group.Folders.Add(new GroupFolder { Path = w, Since = now });
-        foreach (var other in data.Groups.Where(g => g != group)) other.Folders.RemoveAll(f => wanted.Any(w => FolderPath.Same(w, f.Path)));
+        foreach (var gone in remove.ToList()) group.Folders.RemoveAll(f => FolderPath.Same(gone, f.Path));
+        foreach (var folder in add.Select(FolderPath.Normalise).OfType<string>().ToList())
+        {
+            if (group.Folders.Any(f => FolderPath.Same(folder, f.Path))) continue;
+            group.Folders.Add(new GroupFolder { Path = folder, Since = now });
+            foreach (var other in data.Groups.Where(g => g != group)) other.Folders.RemoveAll(f => FolderPath.Same(folder, f.Path));
+        }
     }
+
+    /// <summary>Makes a group's folder rule exactly these folders. One already in it keeps its start date.</summary>
+    public static void SetFolders(GroupData data, SessionGroup group, IReadOnlyCollection<string> folders, DateTimeOffset now) =>
+        ChangeFolders(data, group, folders, group.Folders.Select(f => f.Path).Where(p => !folders.Any(w => FolderPath.Same(w, p))), now);
 
     // ------------------------------------------------------------ terminals
 
@@ -204,19 +244,29 @@ public static class GroupRules
         return all.Zip(MatchLive(all.Select(a => a.Saved), live, asSaved), (a, l) => (a.Group, a.Saved, l)).ToList();
     }
 
-    /// <summary>Puts terminals in a group, or takes them out (null). The same terminal is only ever in one group.</summary>
-    public static bool MoveTerminals(GroupData data, IEnumerable<SnapshotTerminal> terminals, string? groupId)
+    /// <summary>
+    /// Puts terminals in a group, or takes them out (null). <c>From</c> is the group that holds one now: only that group's
+    /// entry is moved, just as it is there. Without it the terminal is new to groups and is added, even beside one that
+    /// looks the same, because two alike can both be open (<see cref="MatchLive"/> pairs them off one to one).
+    /// </summary>
+    public static int MoveTerminals(GroupData data, IEnumerable<(SnapshotTerminal Terminal, string? From)> terminals, string? groupId)
     {
         var target = data.Find(groupId);
-        if (groupId != null && target == null) return false;
-        bool changed = false;
-        foreach (var t in terminals)
+        if (groupId != null && target == null) return 0;
+        int moved = 0;
+        foreach (var (terminal, from) in terminals)
         {
-            if (target?.Terminals.Any(x => SameTerminal(x, t)) == true) continue;
-            var from = data.InOrder.FirstOrDefault(g => g != target && g.Terminals.Any(x => SameTerminal(x, t)));
-            if (from != null) { from.Terminals.RemoveAt(from.Terminals.FindIndex(x => SameTerminal(x, t))); changed = true; }
-            if (target != null) { target.Terminals.Add(t); changed = true; }
+            if (from != null && from == groupId) continue; // already there
+            var entry = terminal;
+            if (data.Find(from) is { } source && source.Terminals.FindIndex(t => SameTerminal(t, terminal)) is var i and >= 0)
+            {
+                entry = source.Terminals[i];
+                source.Terminals.RemoveAt(i);
+            }
+            else if (target == null) continue;
+            target?.Terminals.Add(entry);
+            moved++;
         }
-        return changed;
+        return moved;
     }
 }

@@ -11,7 +11,6 @@ public sealed class GroupRulesTests
 
     private readonly GroupData _data = new();
     private readonly Dictionary<string, SessionInfo> _files = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
 
     private SessionGroup Group(string name, params string[] folders)
     {
@@ -25,7 +24,7 @@ public sealed class GroupRulesTests
 
     private static GroupMember Open(string id, string folder = @"C:\a", double startedHours = 1) => new(id, folder, "title", T.AddHours(startedHours));
 
-    private bool Maintain(DateTimeOffset now, params GroupMember[] open) => GroupRules.Maintain(_data, open, (id, _) => _files.GetValueOrDefault(id), _seen, now);
+    private bool Maintain(DateTimeOffset now, params GroupMember[] open) => GroupRules.Maintain(_data, open, (id, _) => _files.GetValueOrDefault(id), now);
 
     private string? Where(string id) => GroupRules.GroupOf(_data, id)?.Name;
 
@@ -116,7 +115,7 @@ public sealed class GroupRulesTests
         Assert.Equal(C, g.Sessions[0].Id);
         File(C, continuedIn: D); File(D, continuedIn: C); // a circle
         Maintain(T);
-        Assert.Contains(g.Sessions.Single().Id, new[] { C, D });
+        Assert.Equal(C, g.Sessions.Single().Id);
         File(D, continuedIn: "../evil");
         Maintain(T);
         Assert.True(SessionStore.IsValidSessionId(g.Sessions.Single().Id));
@@ -144,7 +143,7 @@ public sealed class GroupRulesTests
         File(A, @"C:\z"); File(B);
         var closed = T.AddHours(3);
         Assert.True(Maintain(closed));                                // both windows closed
-        Assert.All(g.Sessions, s => Assert.Equal(closed, s.ClosedAt)); // seen to close now, not at its last message
+        Assert.All(g.Sessions, s => Assert.Equal(closed, s.ClosedAt)); // when it was found closed, not its last message
         Assert.Equal("T bbbb", g.Sessions[1].Title);                   // remembered in case the file goes
         Assert.False(Maintain(closed.AddDays(7)));
         Assert.Equal(2, g.Sessions.Count);
@@ -162,13 +161,108 @@ public sealed class GroupRulesTests
     }
 
     [Fact]
-    public void ASessionThatClosedWhileStowdeckWasAwayCountsFromItsLastMessage()
+    public void ALongIdleSessionIsStillThereAfterARestart()
     {
         var g = Group("Apps", @"C:\a");
-        g.Sessions.Add(new GroupSession { Id = A, AddedBy = "folder", AddedAt = T });
-        File(A, last: T.AddDays(-9));
+        g.Sessions.Add(new GroupSession { Id = A, AddedBy = "folder", AddedAt = T.AddDays(-20) });
+        File(A, last: T.AddDays(-9)); // open but idle for nine days, then the PC restarted
         Assert.True(Maintain(T));
+        Assert.Equal(T, g.Sessions.Single().ClosedAt); // the week starts now
+        Assert.False(Maintain(T.AddDays(7)));
+        Assert.True(Maintain(T.AddDays(7).AddMinutes(1)));
         Assert.Empty(g.Sessions);
+    }
+
+    [Fact]
+    public void OneUsedAgainWhileStowdeckWasntLookingCountsFromThen()
+    {
+        var g = Group("Apps", @"C:\a");
+        g.Sessions.Add(new GroupSession { Id = A, AddedBy = "folder", ClosedAt = T.AddDays(-10) });
+        File(A, last: T.AddHours(-1));
+        Maintain(T);
+        Assert.Single(g.Sessions);
+        Maintain(T.AddDays(7));
+        Assert.Empty(g.Sessions);
+    }
+
+    [Fact]
+    public void AScanThatFindsNothingForAMomentLosesNothing()
+    {
+        var g = Group("Apps", @"C:\a");
+        Maintain(T.AddHours(2), Open(A), Open(B));
+        File(A, last: T.AddDays(-30)); File(B, last: T.AddDays(-30));
+        g.Sessions[0].Extra = new() { ["mine"] = System.Text.Json.JsonDocument.Parse("1").RootElement };
+        Maintain(T.AddHours(3));                     // nothing seen running
+        Maintain(T.AddHours(3), Open(A), Open(B));   // and back again
+        Assert.Equal(new[] { A, B }, g.Sessions.Select(s => s.Id));
+        Assert.All(g.Sessions, s => Assert.Null(s.ClosedAt));
+        Assert.True(g.Sessions[0].Extra!.ContainsKey("mine"));
+    }
+
+    [Fact]
+    public void AChoiceByHandSurvivesARuleThatSawTheContinuationFirst()
+    {
+        var one = Group("One");
+        var two = Group("Two", @"C:\a");
+        GroupRules.Move(_data, new[] { Open(A, startedHours: -5), Open(C, startedHours: -5) }, one.Id, T);
+        File(A); File(B); File(C);
+        Maintain(T.AddHours(2), Open(B), Open(C));   // B is A's continuation, but its record isn't readable yet
+        Assert.Equal("Two", Where(B));
+        File(A, continuedIn: B);
+        Maintain(T.AddHours(3), Open(B), Open(C));
+        Assert.Equal(new[] { B, C }, one.Sessions.Select(s => s.Id)); // in A's place, in the group you chose
+        Assert.Equal("hand", one.Sessions[0].AddedBy);
+        Assert.Empty(two.Sessions);
+        Assert.False(Maintain(T.AddHours(4), Open(B), Open(C)));
+    }
+
+    [Fact]
+    public void AContinuationYouTookOutIsNotPutBack()
+    {
+        var g = Group("Apps");
+        GroupRules.Move(_data, new[] { Open(A) }, g.Id, T);
+        File(A, continuedIn: B); File(B);
+        GroupRules.Move(_data, new[] { Open(B) }, null, T);
+        Assert.False(Maintain(T.AddHours(1), Open(B)) && Where(B) != null);
+        Assert.Null(Where(B));
+        Assert.Equal("Apps", Where(A)); // and nothing you added is dropped because of it
+    }
+
+    [Fact]
+    public void RecordsThatLeadRoundInACircleChangeNothing()
+    {
+        var g = Group("Apps");
+        GroupRules.Move(_data, new[] { Open(A) }, g.Id, T);
+        File(A, continuedIn: B); File(B, continuedIn: A);
+        Maintain(T);
+        for (int i = 0; i < 4; i++) Assert.False(Maintain(T.AddMinutes(i)));
+        Assert.Equal(A, g.Sessions.Single().Id);
+    }
+
+    [Fact]
+    public void MovingBetweenGroupsKeepsFieldsOfYourOwn()
+    {
+        var (one, two) = (Group("One"), Group("Two"));
+        GroupRules.Move(_data, new[] { Open(A) }, one.Id, T);
+        one.Sessions[0].Extra = new() { ["pinned"] = System.Text.Json.JsonDocument.Parse("true").RootElement };
+        GroupRules.Move(_data, new[] { new GroupMember(A, null, null) }, two.Id, T.AddDays(1));
+        Assert.True(two.Sessions.Single().Extra!.ContainsKey("pinned"));
+        Assert.Equal(@"C:\a", two.Sessions[0].Folder);
+    }
+
+    [Fact]
+    public void TheEditBoxOnlyChangesTheFoldersYouChanged()
+    {
+        var one = Group("One", @"C:\a", @"C:\b");
+        var two = Group("Two");
+        two.Folders.Add(new GroupFolder { Path = @"C:\b", Since = T });   // written by hand in both
+        one.Folders.Add(new GroupFolder { Path = @"C:\new", Since = T }); // and added while the box was open
+        GroupRules.ChangeFolders(_data, one, Array.Empty<string>(), Array.Empty<string>(), T);
+        Assert.Equal(3, one.Folders.Count);
+        Assert.Single(two.Folders);
+        GroupRules.ChangeFolders(_data, one, new[] { @"C:\c" }, new[] { @"C:\A\" }, T.AddDays(1));
+        Assert.Equal(new[] { @"C:\b", @"C:\new", @"C:\c" }, one.Folders.Select(f => f.Path));
+        Assert.Single(two.Folders);
     }
 
     [Fact]
@@ -206,34 +300,50 @@ public sealed class GroupRulesTests
     private static SnapshotTerminal Terminal(string folder, string? command, string? agent = null, string label = "node", string shell = "PowerShell") =>
         new() { Kind = "terminal", Label = label, ProjectDir = folder, CommandLine = command, Agent = agent, Shell = shell };
 
+    private int MoveTerminals(string? to, params (SnapshotTerminal Terminal, string? From)[] terminals) => GroupRules.MoveTerminals(_data, terminals, to);
+
     [Fact]
     public void GroupedTerminalsAreMatchedToRunningOnes()
     {
         var g = Group("Apps");
         var (dev, shell, gone) = (Terminal(@"C:\a", "\"C:\\n.exe\" dev"), Terminal(@"C:\a", null, label: "PowerShell"), Terminal(@"C:\b", "\"C:\\n.exe\" dev"));
-        GroupRules.MoveTerminals(_data, new[] { dev, shell, gone }, g.Id);
+        Assert.Equal(3, MoveTerminals(g.Id, (dev, null), (shell, null), (gone, null)));
         var live = new[] { Terminal(@"C:\A\", null, label: "PowerShell"), Terminal(@"c:\a", "\"c:\\N.exe\" dev") };
         var matched = GroupRules.MatchTerminals(_data, live, l => l);
         Assert.Same(live[1], matched[0].Live);
         Assert.Same(live[0], matched[1].Live); // an idle shell, which IsStillRunning alone never counts
         Assert.Null(matched[2].Live);
-
-        // Two the same, one running: only one of them is open.
-        GroupRules.MoveTerminals(_data, new[] { Terminal(@"C:\a", "\"C:\\n.exe\" dev", label: "second") }, g.Id);
-        Assert.Equal(1, GroupRules.MatchTerminals(_data, live, l => l).Count(m => m.Saved.CommandLine != null && m.Live != null));
     }
 
     [Fact]
-    public void ATerminalIsInOneGroupAtMost()
+    public void ATerminalMovesWithEverythingItsEntryHas()
     {
         var (one, two) = (Group("One"), Group("Two"));
-        var t = Terminal(@"C:\a", "\"C:\\n.exe\" dev");
-        Assert.True(GroupRules.MoveTerminals(_data, new[] { t }, one.Id));
-        Assert.False(GroupRules.MoveTerminals(_data, new[] { t }, one.Id));
-        Assert.True(GroupRules.MoveTerminals(_data, new[] { t }, two.Id));
+        var saved = Terminal(@"C:\a", "\"C:\\n.exe\" dev");
+        saved.Note = "mine";
+        Assert.Equal(1, MoveTerminals(one.Id, (saved, null)));
+        Assert.Equal(0, MoveTerminals(one.Id, (saved, one.Id)));
+        Assert.Equal(1, MoveTerminals(two.Id, (Terminal(@"C:\a", "\"C:\\n.exe\" dev"), one.Id))); // how it looks when seen running
         Assert.Empty(one.Terminals);
-        Assert.Single(two.Terminals);
-        Assert.True(GroupRules.MoveTerminals(_data, new[] { t }, null));
+        Assert.Equal("mine", two.Terminals.Single().Note);
+        Assert.Equal(1, MoveTerminals(null, (saved, two.Id)));
         Assert.Empty(two.Terminals);
+        Assert.Equal(0, MoveTerminals(null, (saved, null)));
+        Assert.Equal(0, MoveTerminals("zzzzzzzz", (saved, null)));
+    }
+
+    [Fact]
+    public void TerminalsThatLookAlikeKeepTheirOwnPlaces()
+    {
+        var (one, two) = (Group("One"), Group("Two"));
+        SnapshotTerminal Cmd() => Terminal(@"C:\a", null, label: "Command Prompt", shell: "Command Prompt");
+        Assert.Equal(1, MoveTerminals(one.Id, (Cmd(), null)));
+        Assert.Equal(1, MoveTerminals(two.Id, (Cmd(), null)));  // the second one, open at the same time
+        Assert.Equal((1, 1), (one.Terminals.Count, two.Terminals.Count));
+        Assert.Equal(2, MoveTerminals(one.Id, (Cmd(), null), (Cmd(), null)));
+        Assert.Equal(3, one.Terminals.Count);
+        Assert.Equal(1, MoveTerminals(null, (Cmd(), two.Id)));  // taken out of the group it's in, not the first that looks the same
+        Assert.Equal((3, 0), (one.Terminals.Count, two.Terminals.Count));
+        Assert.Equal(2, GroupRules.MatchTerminals(_data, new[] { Cmd(), Cmd() }, l => l).Count(m => m.Live != null)); // two open, two shown open
     }
 }

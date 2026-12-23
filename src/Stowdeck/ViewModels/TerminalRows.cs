@@ -6,7 +6,7 @@ using Stowdeck.Services;
 namespace Stowdeck.ViewModels;
 
 /// <summary>A row on the "Terminals" tab: a terminal session that isn't Claude Code. Updated in place on refresh.</summary>
-public sealed class TerminalRow : Observable, IOpenableRow
+public sealed class TerminalRow : Observable, ITerminalRow
 {
     private TerminalSession _session;
     private bool _isChecked;
@@ -52,6 +52,7 @@ public sealed class TerminalRow : Observable, IOpenableRow
     public string? NameableSessionId => null;
     public bool IsOpen => true;
     public int? Pid => _session.RootPid;
+    public long? ProcessCreated => _session.RootCreated;
     public bool CanOpen => false;
     public string OpenTooltip => "It's already open";
     public LaunchItem? ToLaunchItem() => null;
@@ -156,5 +157,7 @@ public sealed class TerminalRunRow : Observable
         : Plan.Problem == null ? null : "The saved command can't be re-run: " + Plan.Problem + ".";
     public Visibility ProblemVisibility => ProblemText == null ? Visibility.Collapsed : Visibility.Visible;
 
-    public LaunchItem ToLaunchItem() => new(Plan.Entry.ProjectDir, null, Label, Label, _selected.Command);
+    /// <summary>From a snapshot, it opens in the window of the group it was saved in, like the sessions.</summary>
+    public LaunchItem ToLaunchItem() => new(Plan.Entry.ProjectDir, null, Label, Label, _selected.Command,
+        Group: LaunchGroup.From(Plan.Entry.Group?.Usable?.Id, Plan.Entry.Group?.Usable?.Colour));
 }

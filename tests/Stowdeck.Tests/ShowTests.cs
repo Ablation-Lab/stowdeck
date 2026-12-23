@@ -36,10 +36,11 @@ public sealed class ShowTests : IDisposable
         public Machine Tab(int pid, int hwnd, int terminal) { Consoles.Add(new(pid, Native.ConsoleKind.Pseudo, true, hwnd)); Owners[hwnd] = terminal; return this; }
         public Machine Window(int hwnd, int pid, string cls = WindowFinder.TerminalClass, bool visible = true) { Windows[hwnd] = new(cls, pid, visible, false); return this; }
 
-        public FoundWindow? Find(int pid) => WindowFinder.Find(pid, new WindowFinder.Source(
+        public FoundWindow? Find(int pid) => WindowFinder.Find(pid, Source);
+        public WindowFinder.Source Source => new(
             () => Consoles, p => Procs.TryGetValue(p, out var f) ? f : default,
             path => path != null && (path.EndsWith("WindowsTerminal.exe") || path.EndsWith("Code.exe") || path.EndsWith("explorer.exe")),
-            h => Owners.TryGetValue(h, out var o) ? o : h, h => Windows.TryGetValue(h, out var w) ? w : null));
+            h => Owners.TryGetValue(h, out var o) ? o : h, h => Windows.TryGetValue(h, out var w) ? w : null);
     }
 
     [Fact]
@@ -79,6 +80,30 @@ public sealed class ShowTests : IDisposable
         Assert.Null(new Machine().Proc(12, 11, "claude.exe", 102).Classic(77, 500).Find(12));
         Assert.Null(new Machine().Find(12)); // the process has gone
         Assert.Null(new Machine().Proc(12, 13, "claude.exe", 5).Proc(13, 12, "x.exe", 5).Find(12)); // a loop ends
+    }
+
+    [Fact]
+    public void ATerminalIsShownOnlyWhileItIsTheSameProcess()
+    {
+        var m = new Machine().Proc(20, 1, "WindowsTerminal.exe", 100).Proc(21, 20, "powershell.exe", 101).Tab(21, 601, 700).Window(700, 20);
+        Assert.Equal((true, new FoundWindow(700, 20, WindowKind.WindowsTerminal, 1)), WindowFinder.FindTerminal(21, 101, m.Source));
+        Assert.Equal((false, null), WindowFinder.FindTerminal(21, 55, m.Source));   // its PID belongs to a newer process now
+        Assert.Equal((false, null), WindowFinder.FindTerminal(99, 101, m.Source));  // it has closed
+        Assert.Equal((false, null), WindowFinder.FindTerminal(null, null, m.Source));
+        // Every kind of terminal row carries what this needs, wherever it's listed.
+        var live = new TerminalSession { RootPid = 21, RootName = "powershell.exe", RootCreated = 101, Folder = @"C:\a" };
+        var saved = TerminalCommands.ToSnapshot(live);
+        ITerminalRow[] rows = { new TerminalRow(live), new GroupTerminalRow(saved, live, false), new SnapshotTerminalRow { Terminal = saved, IsRunning = true, Pid = 21, ProcessCreated = 101 } };
+        Assert.All(rows, r => Assert.Equal((true, 21, 101L), (r.IsOpen, r.Pid, r.ProcessCreated)));
+    }
+
+    [Fact]
+    public void AShowThatFindsNothingIsLoggedToo()
+    {
+        WindowGuard.LogNotFound(12, Id, running: true);
+        WindowGuard.LogNotFound(null, null, running: false);
+        Assert.Matches("SHOW .*pid=12  session=" + Id + "  result=not found", LogText());
+        Assert.Contains("result=not running", LogText());
     }
 
     // ------------------------------------------------------------ the gatekeeper

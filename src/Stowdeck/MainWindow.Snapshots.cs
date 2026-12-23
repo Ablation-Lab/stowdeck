@@ -106,7 +106,7 @@ public partial class MainWindow
             }
             var live = terminals.Count == 0 ? new List<TerminalSession>() : _terminalScanner.Scan();
             foreach (var (t, now) in terminals.Zip(GroupRules.MatchLive(terminals, live, l => TerminalCommands.ToSnapshot(l))))
-                list.Add(new SnapshotTerminalRow { Terminal = t, FolderMissing = !FolderProbe.Exists(t.ProjectDir), IsRunning = now != null, Pid = now?.RootPid });
+                list.Add(new SnapshotTerminalRow { Terminal = t, FolderMissing = !FolderProbe.Exists(t.ProjectDir), IsRunning = now != null, Pid = now?.RootPid, ProcessCreated = now?.RootCreated });
             return list;
         });
         if (version != _snapshotDetailsVersion) return; // selection changed meanwhile
@@ -135,7 +135,7 @@ public partial class MainWindow
         {
             var live = await Task.Run(() => _terminalScanner.Scan());
             foreach (var (row, now) in terminals.Zip(GroupRules.MatchLive(terminals.Select(t => t.Terminal), live, l => TerminalCommands.ToSnapshot(l))))
-                (row.Pid, row.IsRunning) = (now?.RootPid, now != null);
+                (row.Pid, row.ProcessCreated, row.IsRunning) = (now?.RootPid, now?.RootCreated, now != null);
         }
         foreach (var row in rows.OfType<SnapshotSessionRow>()) row.IsRunning = row.NameableSessionId is { } id && running.Contains(id);
         UpdateSnapshotState();
@@ -188,13 +188,16 @@ public partial class MainWindow
         var terminals = rows.OfType<SnapshotTerminalRow>().Select(r => r.Terminal).ToList();
         if (terminals.Count > 0)
         {
-            var dlg = new TerminalRunWindow(PlansFor(terminals, await LiveTerminalsAsync()), items.Count, "Open", what) { Owner = this };
-            if (dlg.ShowDialog() != true) return;
-            items.AddRange(dlg.Items);
+            if (await ConfirmTerminalsAsync(terminals, items.Count, what) is not { } confirmed) return;
+            items.AddRange(confirmed);
         }
         if (await ReopenAsync(items, LaunchGuard.OpenSnapshot) == null) return;
-        _runningIds = await ScanRunningIdsAsync();
-        await RefreshSnapshotStateAsync(_runningIds);
+        try
+        {
+            _runningIds = await ScanRunningIdsAsync();
+            await RefreshSnapshotStateAsync(_runningIds);
+        }
+        catch (Exception ex) { App.Log(ex); } // the next timed refresh shows it
     }
 
     // ------------------------------------------------------------ saving, renaming, deleting

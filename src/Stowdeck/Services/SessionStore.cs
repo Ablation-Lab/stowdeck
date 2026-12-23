@@ -32,11 +32,26 @@ public sealed class SessionStore
     /// <summary>Claude Code's folder-name encoding: every non-alphanumeric character becomes '-'.</summary>
     public static string EncodeProjectDir(string path) => Regex.Replace(path, "[^a-zA-Z0-9]", "-");
 
-    public static bool IsValidSessionId(string? id) =>
-        id != null && Guid.TryParseExact(id, "D", out _);
+    /// <summary>Exactly 36 characters: hex digits and dashes in a GUID's places. (Guid's own parser also takes spaces, line breaks and signs.)</summary>
+    public static bool IsValidSessionId(string? id)
+    {
+        if (id is not { Length: 36 }) return false;
+        for (int i = 0; i < id.Length; i++)
+            if (i is 8 or 13 or 18 or 23 ? id[i] != '-' : !char.IsAsciiHexDigit(id[i])) return false;
+        return true;
+    }
 
-    /// <summary>Finds the transcript for a session id, trying the folder implied by <paramref name="cwdHint"/> first.</summary>
-    public string? FindFile(string sessionId, string? cwdHint = null)
+    /// <summary>Where each session's file was last found, and which weren't found anywhere (and when that was looked at).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _found = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _notFound = new(StringComparer.OrdinalIgnoreCase);
+    internal static readonly TimeSpan LookAgainAfter = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Finds the transcript for a session id, trying the folder implied by <paramref name="cwdHint"/> first, then where it
+    /// was before, then every project folder. That last search is slow, so the timed refresh passes
+    /// <paramref name="settle"/>: a file that wasn't anywhere is then looked for again only once a minute.
+    /// </summary>
+    public string? FindFile(string sessionId, string? cwdHint = null, bool settle = false)
     {
         if (!IsValidSessionId(sessionId) || !Directory.Exists(ProjectsRoot)) return null;
         var name = sessionId + ".jsonl";
@@ -45,22 +60,31 @@ public sealed class SessionStore
             var guess = Path.Combine(ProjectsRoot, EncodeProjectDir(cwdHint), name);
             if (File.Exists(guess)) return guess;
         }
+        if (_found.TryGetValue(sessionId, out var before))
+        {
+            if (File.Exists(before)) return before;
+            _found.TryRemove(sessionId, out _);
+        }
+        if (settle && _notFound.TryGetValue(sessionId, out var at) && DateTime.UtcNow - at < LookAgainAfter) return null;
         try
         {
             foreach (var dir in Directory.EnumerateDirectories(ProjectsRoot))
             {
                 var p = Path.Combine(dir, name);
-                if (File.Exists(p)) return p;
+                if (!File.Exists(p)) continue;
+                _notFound.TryRemove(sessionId, out _);
+                return _found[sessionId] = p;
             }
+            _notFound[sessionId] = DateTime.UtcNow;
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         return null;
     }
 
-    public SessionInfo? GetSession(string sessionId, string? cwdHint = null)
+    public SessionInfo? GetSession(string sessionId, string? cwdHint = null, bool settle = false)
     {
-        var file = FindFile(sessionId, cwdHint);
+        var file = FindFile(sessionId, cwdHint, settle);
         return file == null ? null : GetSessionFromFile(file);
     }
 
