@@ -272,7 +272,7 @@ public partial class MainWindow
     /// Opens everything in a group that's closed. Terminals are listed first with their exact commands, as when a snapshot is
     /// opened, and only the ticked ones run.
     /// </summary>
-    private async Task OpenGroupAsync(string id)
+    internal async Task OpenGroupAsync(string id)
     {
         if (_launching) { SetAllStatus("Still opening the previous sessions…"); return; }
         var rows = _currentItems.OfType<SessionRow>().Where(r => r.GroupId == id && !r.IsOpen && r.CanOpen).ToList();
@@ -282,9 +282,26 @@ public partial class MainWindow
         {
             var dlg = new TerminalRunWindow(PlansFor(terminals, await LiveTerminalsAsync()), items.Count, "Open", "this group") { Owner = this };
             if (dlg.ShowDialog() != true) return;
-            items.AddRange(dlg.Items);
+            items.AddRange(InGroup(dlg.Items, _groups.Current.Find(id)));
         }
         if (await ReopenAsync(items, LaunchGuard.OpenGroup) != null) _ = RefreshCurrentAgainAsync();
+    }
+
+    private static List<LaunchItem> InGroup(IEnumerable<LaunchItem> items, SessionGroup? group) =>
+        items.Select(i => i with { Group = LaunchGroup.From(group) }).ToList();
+
+    /// <summary>
+    /// Says which group's window each session belongs in, from the groups as they are now. A new session in a folder with a
+    /// rule goes with the group it's about to join. Only Windows Terminal tabs use this.
+    /// </summary>
+    private List<LaunchItem> InGroupWindows(IEnumerable<LaunchItem> items)
+    {
+        var data = _groups.Current;
+        return items.Select(i => i.Group != null || !i.IsClaude ? i : i with
+        {
+            Group = LaunchGroup.From(i.SessionId != null ? GroupRules.GroupOf(data, i.SessionId)
+                : data.InOrder.FirstOrDefault(g => g.Folders.Any(f => FolderPath.Same(f.Path, i.ProjectDir)))),
+        }).ToList();
     }
 
     private void SaveGroup_Click(object sender, RoutedEventArgs e)

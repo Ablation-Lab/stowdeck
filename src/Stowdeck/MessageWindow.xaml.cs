@@ -18,6 +18,23 @@ internal sealed record Message(string Heading, string Body, IReadOnlyList<string
     public static Message Confirm(string heading, string body, string action, bool safe = false) => new(heading, body, new[] { action, "Cancel" }, safe ? 1 : 0, 1);
 }
 
+/// <summary>The questions asked before a session that's already open is opened again.</summary>
+internal static class OpenQuestions
+{
+    public const int OpenClosed = 0, OpenAll = 1, Cancel = 2;
+    private const string Why = "Opening one again gives you two windows on the same conversation, which can mix up its history.";
+
+    public static Message SecondCopy(string name) =>
+        new($"“{name}” is already open", Why + "\n\nTo go to the window it's in, use Show.", new[] { "Open a second copy", "Cancel" }, Default: 1, Cancel: 1);
+
+    public static Message SomeAlreadyOpen(IReadOnlyList<string> open, int total)
+    {
+        var names = string.Join("\n", open.Take(12).Select(n => "•  " + n)) + (open.Count > 12 ? $"\n…and {open.Count - 12} more" : "");
+        return new(open.Count == total ? $"All {total} of these are already open" : $"{open.Count} of these {total} {(open.Count == 1 ? "is" : "are")} already open", names + "\n\n" + Why,
+            new[] { "Open the closed ones", "Open all anyway", "Cancel" }, Default: OpenClosed, Cancel: Cancel);
+    }
+}
+
 /// <summary>
 /// Stowdeck's own message box. It follows the theme, and works with the keyboard: Enter for the default button, Esc to
 /// cancel, Tab and the arrow keys between buttons.
@@ -54,9 +71,13 @@ public partial class MessageWindow : Window
         Theme.ApplyTitleBar(this);
     }
 
+    /// <summary>Tests set this, so a question nobody expected fails the test instead of appearing on the screen.</summary>
+    internal static Func<Message, int>? InTests { get; set; }
+
     /// <summary>Shows the box and waits. Returns the number of the button pressed (the cancel one for Esc or the close button).</summary>
     internal static int Ask(Window? owner, Message message)
     {
+        if (InTests is { } answer) return answer(message);
         var box = new MessageWindow(message);
         if (owner is { IsVisible: true }) box.Owner = owner;
         else box.WindowStartupLocation = WindowStartupLocation.CenterScreen;

@@ -17,6 +17,7 @@ internal static class TestData
         Directory.CreateDirectory(Dir);
         AppPaths.DataDirOverride = Dir;
         Environment.SetEnvironmentVariable(AppPaths.DataDirVariable, Dir); // for the tests that start the real exe
+        MessageWindow.InTests = m => throw new InvalidOperationException("a message box would have been shown: " + m.Heading);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { Directory.Delete(Dir, true); } catch { } };
     }
 }

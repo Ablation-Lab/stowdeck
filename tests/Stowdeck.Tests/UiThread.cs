@@ -45,3 +45,7 @@ internal static class UiThread
 
     public static Task Run(Action test) => Run(() => { test(); return Task.CompletedTask; });
 }
+
+/// <summary>UI tests change things the whole process shares (the theme, the faked process start), so nothing else runs beside them.</summary>
+[CollectionDefinition(UiThread.Collection, DisableParallelization = true)]
+public sealed class UiCollection;

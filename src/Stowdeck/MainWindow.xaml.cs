@@ -142,7 +142,7 @@ public partial class MainWindow : Window
         // plus Windows' normal form, so "demo." can't open "demo".
         if (await Task.Run(() => ProjectTools.CheckFolderPath(dir) ?? Launcher.Validate(new LaunchItem(dir, null, name))) is { } why)
         {
-            MessageBox.Show(this, $"Couldn't open “{name}”: {why}.", "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Information);
+            Ask(Message.Note($"Couldn't open “{name}”", Sentence(why)));
             return;
         }
         switch (tool.Kind)
@@ -180,7 +180,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, "Couldn't open it:\n" + ex.Message, "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask(Message.Note("Couldn't open it", ex.Message));
         }
     }
 
@@ -221,9 +221,7 @@ public partial class MainWindow : Window
             });
             if (!fits)
             {
-                MessageBox.Show(this, studio ? $"“{name}” no longer has a package.json that uses Remotion."
-                                             : $"“{name}” no longer has a dev script in its package.json.",
-                    "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Information);
+                Ask(Message.Note("There's nothing to start", studio ? $"“{name}” no longer has a package.json that uses Remotion." : $"“{name}” no longer has a dev script in its package.json."));
                 return;
             }
 
@@ -231,21 +229,15 @@ public partial class MainWindow : Window
             {
                 if (running.Port is { } port)
                 {
-                    var answer = MessageBox.Show(this,
-                        $"{what} is already running for “{name}” at {RemotionStudio.AddressFor(port)}\n\n" +
-                        "Open it in your browser instead of starting a second copy?",
-                        "Already running", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes);
-                    if (answer == MessageBoxResult.Yes)
+                    if (Ask(Message.Confirm($"{what} is already running for “{name}”", $"It's at {RemotionStudio.AddressFor(port)}. A second copy won't be started.", "Open in browser")) == 0)
                         StartTool(LaunchGuard.OpenInBrowser, () => ProjectTools.BrowserStart(RemotionStudio.AddressFor(port)),
                             "Browser: " + RemotionStudio.AddressFor(port), "Opened " + RemotionStudio.AddressFor(port));
                     else SetAllStatus($"Not started: {what} is already running for {name}");
                 }
                 else
                 {
-                    MessageBox.Show(this,
-                        $"{what} is already running for “{name}” (process {string.Join(", ", running.Pids)}), but it isn't " +
-                        "listening on a port yet, so its address isn't known.\n\nA second copy wasn't started. Try again in a moment.",
-                        "Already running", MessageBoxButton.OK, MessageBoxImage.Information);
+                    Ask(Message.Note($"{what} is already running for “{name}”",
+                        $"It isn't listening on a port yet (process {string.Join(", ", running.Pids)}), so its address isn't known. A second copy wasn't started. Try again in a moment."));
                     SetAllStatus($"Not started: {what} is already running for {name}");
                 }
                 return;
@@ -254,11 +246,7 @@ public partial class MainWindow : Window
             // Started from here moments ago but not detectable yet (npm takes a few seconds to start the server).
             if (RecentlyStarted(kind, dir) is { } ago)
             {
-                var again = MessageBox.Show(this,
-                    $"{what} was started for “{name}” {Math.Max(1, (int)ago.TotalSeconds)} seconds ago and may still be starting.\n\n" +
-                    "Start another copy anyway?",
-                    "May still be starting", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-                if (again != MessageBoxResult.Yes)
+                if (Ask(Message.Confirm($"{what} may still be starting", $"It was started for “{name}” {Math.Max(1, (int)ago.TotalSeconds)} seconds ago.", "Start another copy", safe: true)) != 0)
                 {
                     SetAllStatus($"Not started: {what} is still starting for {name}");
                     return;
@@ -267,8 +255,7 @@ public partial class MainWindow : Window
 
             if (command == null)
             {
-                MessageBox.Show(this, $"Couldn't start {(studio ? "Remotion Studio" : "the dev server")} for “{name}”: {problem}",
-                    "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Ask(Message.Note($"Couldn't start {(studio ? "Remotion Studio" : "the dev server")} for “{name}”", problem ?? ""));
                 return;
             }
 
@@ -287,7 +274,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, $"Couldn't start it:\n{ex.Message}", "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask(Message.Note("Couldn't start it", ex.Message));
         }
         finally
         {
@@ -924,7 +911,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, "Could not rename the snapshot:\n" + ex.Message, "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask(Message.Note("Couldn't rename the snapshot", ex.Message));
         }
         await LoadSnapshotsAsync(path);
     }
@@ -932,9 +919,7 @@ public partial class MainWindow : Window
     private async void DeleteSnapshot_Click(object sender, RoutedEventArgs e)
     {
         if (SnapshotList.SelectedItem is not SnapshotListItem item) return;
-        if (MessageBox.Show(this, $"Delete the snapshot \"{item.Name}\"?\n\nThe file goes to the Recycle Bin. Claude Code's own sessions are not affected.",
-                "Delete snapshot", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
-            return;
+        if (Ask(Message.Confirm($"Delete the snapshot “{item.Name}”?", "Its file goes to the Recycle Bin. The sessions in it aren't touched.", "Delete snapshot", safe: true)) != 0) return;
         try
         {
             _snapshots.Delete(item.File);
@@ -942,7 +927,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, "Could not delete the snapshot:\n" + ex.Message, "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask(Message.Note("Couldn't delete the snapshot", ex.Message));
         }
         await LoadSnapshotsAsync();
     }
@@ -1018,7 +1003,7 @@ public partial class MainWindow : Window
     {
         if (candidates.Count == 0)
         {
-            MessageBox.Show(this, "There are no sessions to save.", "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Information);
+            Ask(Message.Note("There are no sessions to save"));
             return;
         }
         var dlg = new SaveSnapshotWindow(candidates, name) { Owner = this };
@@ -1034,20 +1019,21 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, "Could not save the snapshot:\n" + ex.Message, "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask(Message.Note("Couldn't save the snapshot", ex.Message));
         }
     }
 
     // ============================================================ reopen
 
     /// <summary>
-    /// The only path that opens sessions (Open, Reopen selected, Restore). <paramref name="userAction"/> names
+    /// The only path that opens sessions (Open, Open selected, Open closed on a group, a snapshot). <paramref name="userAction"/> names
     /// the button that triggered it; it opens the launch scope that <see cref="LaunchGuard"/> requires, so
     /// nothing else can launch. Sessions open as PowerShell windows or Windows Terminal tabs per Settings.
     /// </summary>
     private async Task<LaunchResult?> ReopenAsync(List<LaunchItem> items, string userAction)
     {
         if (items.Count == 0 || _launching) return null;
+        items = InGroupWindows(items);
         _launching = true;
         bool single = items.Count == 1;
         try
@@ -1058,30 +1044,20 @@ public partial class MainWindow : Window
             var already = items.Where(i => i.SessionId != null && running.Contains(i.SessionId)).ToList();
             if (already.Count > 0 && single)
             {
-                var answer = MessageBox.Show(this,
-                    $"\u201C{already[0].Label}\u201D is already running (it's listed under Current sessions).\n\n" +
-                    "Opening a second copy means two windows writing to the same conversation, which can mix up its history.\n\n" +
-                    "Open a second copy anyway?",
-                    "Session already running", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-                if (answer != MessageBoxResult.Yes)
+                if (Ask(OpenQuestions.SecondCopy(already[0].Title ?? already[0].Label)) != 0)
                 {
-                    SetAllStatus("Not opened: that session is already running");
+                    SetAllStatus("Not opened: that session is already open");
                     return null;
                 }
             }
             else if (already.Count > 0)
             {
-                var names = string.Join("\n", already.Take(12).Select(a => "  \u2022 " + a.Label));
-                var answer = MessageBox.Show(this,
-                    $"{already.Count} of these sessions {(already.Count == 1 ? "is" : "are")} already running (or just opened):\n\n{names}\n\n" +
-                    "Opening a session twice means two windows writing to the same conversation.\n\n" +
-                    "Skip the ones that are already running?\n\nYes = skip them (recommended)\nNo = open second copies anyway",
-                    "Already running", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
-                if (answer == MessageBoxResult.Cancel) return null;
-                if (answer == MessageBoxResult.Yes)
+                var answer = Ask(OpenQuestions.SomeAlreadyOpen(already.Select(a => a.Title ?? a.Label).ToList(), items.Count));
+                if (answer == OpenQuestions.Cancel) return null;
+                if (answer == OpenQuestions.OpenClosed)
                 {
                     items = items.Except(already).ToList();
-                    preSkipped.AddRange(already.Select(a => a.Label + ": already running"));
+                    preSkipped.AddRange(already.Select(a => a.Label + ": already open"));
                 }
             }
 
@@ -1108,10 +1084,8 @@ public partial class MainWindow : Window
             }
 
             var mode = AppSettings.Load().OpenIn;
-            if (ready.Count > 10 &&
-                MessageBox.Show(this, $"Open {ready.Count} {(mode == OpenMode.WindowsTerminalTab ? "Windows Terminal tabs" : "PowerShell windows")}?",
-                    "Stowdeck", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
-                return null;
+            var kind = mode == OpenMode.WindowsTerminalTab ? "Windows Terminal tabs" : "PowerShell windows";
+            if (ready.Count > 10 && Ask(Message.Confirm($"Open {ready.Count} {kind}?", "", $"Open {ready.Count}")) != 0) return null;
 
             // The launch scope covers only the launch itself: no dialogs (and so no nested message loop that
             // could run a timer tick inside the scope) happen while it is open.
@@ -1133,7 +1107,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, "Could not open sessions:\n" + ex.Message, "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask(Message.Note("Couldn't open the sessions", ex.Message));
             return null;
         }
         finally
@@ -1145,6 +1119,15 @@ public partial class MainWindow : Window
     /// <summary>Asks a question or shows a message, in Stowdeck's own box. Tests answer it themselves.</summary>
     internal Func<Message, int>? Answer { get; set; }
     private int Ask(Message message) => Answer?.Invoke(message) ?? MessageWindow.Ask(this, message);
+
+    /// <summary>"the folder has gone" → "The folder has gone."; "Can't open: no folder recorded" → "No folder recorded."</summary>
+    internal static string Sentence(string why)
+    {
+        const string prefix = "Can't open: ";
+        if (why.StartsWith(prefix, StringComparison.Ordinal)) why = why[prefix.Length..];
+        why = why.Trim().TrimEnd('.');
+        return why.Length == 0 ? "" : char.ToUpperInvariant(why[0]) + why[1..] + ".";
+    }
 
     private void SetAllStatus(string status)
     {
@@ -1162,7 +1145,8 @@ public partial class MainWindow : Window
         // One session that couldn't be opened: say exactly why.
         if (single && n == 0 && r.Error == null && r.Skipped.Count == 1)
         {
-            MessageBox.Show(this, "Couldn't open " + r.Skipped[0] + ".", "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Information);
+            var (what, why) = r.Skipped[0].Split(": ", 2) is [var a, var b] ? (a, b) : (r.Skipped[0], "");
+            Ask(Message.Note($"Couldn't open “{what}”", Sentence(why)));
             return;
         }
 
@@ -1172,8 +1156,7 @@ public partial class MainWindow : Window
         if (r.ClaudeNotFound && n > 0) lines.Add("Note: claude.exe was not found in the usual places, so \"claude\" is run from PATH.");
         if (r.TerminalMissing && n > 0) lines.Add("Windows Terminal isn't installed, so PowerShell windows were used instead.");
         if (lines.Count > 0)
-            MessageBox.Show(this, opened + ".\n\n" + string.Join("\n\n", lines), "Stowdeck", MessageBoxButton.OK,
-                r.Error != null ? MessageBoxImage.Warning : MessageBoxImage.Information);
+            Ask(Message.Note(opened, string.Join("\n\n", lines)));
     }
 
     // ============================================================ open one row
@@ -1230,7 +1213,7 @@ public partial class MainWindow : Window
     private static List<object> InListOrder(System.Windows.Controls.ListBox list) =>
         list.SelectedItems.Cast<object>().OrderBy(list.Items.IndexOf).ToList();
 
-    private async Task OpenRowAsync(object row)
+    internal async Task OpenRowAsync(object row)
     {
         if (row is SnapshotTerminalRow or GroupTerminalRow)
         {
@@ -1242,7 +1225,7 @@ public partial class MainWindow : Window
         var reason = openable?.OpenTooltip ?? "Can't open this row";
         if (item == null)
         {
-            MessageBox.Show(this, reason + ".", "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Information);
+            Ask(Message.Note("This can't be opened", Sentence(reason)));
             return;
         }
         await ReopenAsync(new List<LaunchItem> { item }, LaunchGuard.Open);
@@ -1256,7 +1239,7 @@ public partial class MainWindow : Window
     {
         if (!row.CanOpen)
         {
-            MessageBox.Show(this, row.OpenTooltip + ".", "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Information);
+            Ask(Message.Note("This can't be opened", Sentence(row.OpenTooltip)));
             return;
         }
         if (_launching) { SetAllStatus("Still opening the previous sessions\u2026"); return; }
@@ -1269,6 +1252,7 @@ public partial class MainWindow : Window
             if (dlg.ShowDialog() != true || dlg.Items.Count == 0) return;
             items = dlg.Items;
         }
+        if (row is GroupTerminalRow { GroupId: { } groupId }) items = InGroup(items, _groups.Current.Find(groupId));
         await ReopenAsync(items, LaunchGuard.Open);
     }
 
@@ -1284,8 +1268,7 @@ public partial class MainWindow : Window
         }
         if (row is not INameableRow n || n.NameableSessionId is not { } id)
         {
-            MessageBox.Show(this, "This row has no session ID yet, so it can't be named. Unmatched or brand-new sessions get one once Claude Code registers them.",
-                "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Information);
+            Ask(Message.Note("This session can't be named yet", "It has no session ID. A new or unmatched session gets one once Claude Code registers it."));
             return;
         }
         var dlg = new InputDialog("Rename session", "Name (leave empty to go back to the session's own title):", _names.Get(id) ?? n.MainLabel) { Owner = this };
@@ -1303,7 +1286,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, "Couldn't save the name:\n" + ex.Message, "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask(Message.Note("Couldn't save the name", ex.Message));
             return;
         }
         ApplyNickname(sessionId, stored);

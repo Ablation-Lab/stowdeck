@@ -29,9 +29,12 @@
         <Border Height="1" Background="{DynamicResource Border}" Margin="0,14,0,12"/>
         <TextBlock Text="Open sessions in" FontWeight="SemiBold"/>
         <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,6"
-                   Text="Used by Open, Reopen selected, Restore, New session, reopened terminals, and Remotion Studio and Dev server in the Tools menu."/>
+                   Text="Used for everything Stowdeck opens: sessions, terminals, Remotion Studio and dev servers."/>
         <RadioButton x:Name="OpenInPowerShell" GroupName="openIn" Content="PowerShell window" Checked="OpenIn_Checked"/>
-        <RadioButton x:Name="OpenInTerminal" GroupName="openIn" Content="Windows Terminal tab" Margin="0,6,0,0" Checked="OpenIn_Checked"/>
+        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="21,3,0,0" Text="Each session gets its own window, in a group or not."/>
+        <RadioButton x:Name="OpenInTerminal" GroupName="openIn" Content="Windows Terminal tab" Margin="0,8,0,0" Checked="OpenIn_Checked"/>
+        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="21,3,0,0"
+                   Text="Each group gets its own window, with a tab per session in the group's colour. Open another session from the group and it joins that window. Sessions outside groups that you open together share a window."/>
         <TextBlock x:Name="TerminalMissingText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="21,3,0,0"
                    Visibility="Collapsed" Text="Windows Terminal isn't installed."/>
 

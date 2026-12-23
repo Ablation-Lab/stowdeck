@@ -145,7 +145,7 @@ public static class McpServer
                 return ("That session is already running. A second window on the same conversation can mix up its history, so it wasn't opened; switch to its existing window instead.", false);
 
             var nickname = new NicknameStore().Get(sessionId);
-            var item = new LaunchItem(folder, sessionId, Fmt.FolderName(folder), nickname);
+            var item = new LaunchItem(folder, sessionId, Fmt.FolderName(folder), nickname, Group: LaunchGroup.From(GroupRules.GroupOf(new GroupStore().Current, sessionId)));
             var mode = AppSettings.Load().OpenIn;
             LaunchResult result;
             using (LaunchGuard.UserAction(LaunchGuard.McpOpenSession))

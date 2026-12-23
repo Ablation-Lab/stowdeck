@@ -48,6 +48,9 @@ public static class LaunchGuard
     private static readonly object LogGate = new();
     private const int KeepLogDays = 14;
 
+    /// <summary>Tests put this in place of Process.Start, to see what would run. Every check still comes first.</summary>
+    internal static Func<ProcessStartInfo, Process?>? StartForTests { get; set; }
+
     /// <summary>Tests point this at a temp folder.</summary>
     internal static string? LogDirOverride { get; set; }
 
@@ -107,7 +110,7 @@ public static class LaunchGuard
         Log("LAUNCH", what);
         try
         {
-            var p = Process.Start(psi);
+            var p = StartForTests is { } fake ? fake(psi) : Process.Start(psi);
             Log("STARTED", $"action={action}  caller={where}  pid={p?.Id.ToString() ?? "?"}");
             return p;
         }
