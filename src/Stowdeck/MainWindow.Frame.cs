@@ -133,6 +133,7 @@ public partial class MainWindow
         CountNeedsYou.Visibility = CountNeedsYou.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CountWorking.Visibility = CountWorking.Text.Length > 0 && !(one && CountNeedsYou.Text.Length > 0) ? Visibility.Visible : Visibility.Collapsed;
         CountText.Visibility = one && CountWorking.Text.Length + CountNeedsYou.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        CountText.Margin = new Thickness(0, 0, CountWorking.Text.Length + CountNeedsYou.Text.Length > 0 ? 14 : 0, 0); // a gap only when another follows
         Counts.ToolTip = !cur || error != null ? null : string.Join("\n", new[] { $"{_running} running", CountWorking.Text, CountNeedsYou.Text,
             _unmatched > 0 ? $"{_unmatched} not matched to a session" : "" }.Where(x => x.Length > 0));
         MatchText.Text = SearchStatus();
