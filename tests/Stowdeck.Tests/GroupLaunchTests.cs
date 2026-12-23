@@ -258,6 +258,22 @@ public sealed class GroupOpenTests : IDisposable
     });
 
     [Fact]
+    public Task OpeningOnlyTheClosedOnesAsksOnceAndThatsAll() => UiThread.Run(async () =>
+    {
+        Groups.Update(d => GroupRules.Move(d, new[] { 1, 2, 3 }.Select(n => new GroupMember(G(n), Folder(n), "t")), GroupRules.Create(d, "Apps", "teal").Id, DateTimeOffset.Now));
+        var id = Groups.Current.Groups[0].Id;
+        var w = await Open();
+        var asked = new List<Message>();
+        w.Answer = m => { asked.Add(m); return OpenQuestions.OpenClosed; };
+        await w.OpenRowAsync(w.CurrentList.Items.OfType<CurrentRow>().First());
+        await w.OpenGroupAsync(id); // straight away, before the first has registered as running
+        Assert.Equal(3, _started.Count);
+        Assert.Equal("1 of these 3 is already open", Assert.Single(asked).Heading); // and no second box to say it did as you asked
+        Assert.Contains("left 1 that was already open", w.NoticeText.Text);
+        w.Close();
+    });
+
+    [Fact]
     public Task ARowThatShowsAsOpenAlwaysAsksAndASessionListedTwiceOpensOnce() => UiThread.Run(async () =>
     {
         Run(1);

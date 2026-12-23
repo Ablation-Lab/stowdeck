@@ -83,6 +83,8 @@ public sealed class GroupHeadingRow : Observable, IListRow
     /// <summary>"Open 2 closed", or just "Open 1" when some of the closed ones can't be.</summary>
     public static string OpenLabel(int canOpen, int closed) => canOpen == closed ? $"Open {canOpen} closed" : $"Open {canOpen}";
     public bool CanSave => Id != null && Open + CanOpen > 0;
+    /// <summary>What a screen reader says for the heading.</summary>
+    public override string ToString() => AccessibleName;
     public string AccessibleName => $"{(Id == null ? "" : "Group ")}{Name}, {CountText}{(ShowsRows ? "" : ", folded")}";
 }
 

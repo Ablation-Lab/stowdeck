@@ -35,6 +35,7 @@ public sealed class TerminalRow : Observable, ITerminalRow
     public string CommandTooltip => _session.CommandLine ?? "No program is running: the shell is at its prompt.";
     public string UptimeText => _session.StartedAt is { } s ? "up " + Fmt.Duration(DateTimeOffset.Now - s) : "";
     public string TypeText => _session.Type;
+    public override string ToString() => $"{Label}, {TypeText}, {CommandText}, in {FolderText}";
 
     /// <summary>The group it's in, shown beside its name (it's under that heading on the Current tab as well).</summary>
     public string? GroupId { get; private set; }
@@ -147,6 +148,7 @@ public sealed class TerminalRunRow : Observable
     }
 
     public string Label => NicknameStore.Clean(Plan.Entry.Label) ?? "Terminal";
+    public override string ToString() => $"{Label}, {CommandText}";
     public string Folder => Plan.Entry.ProjectDir;
     public string CommandText => _selected.Command.Exe == null ? "(no command: PowerShell opens in the folder)" : _selected.Command.Display;
     public string? WarningText => _selected.Warning == null ? null

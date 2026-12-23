@@ -485,6 +485,7 @@ public sealed class SaveCandidate : Observable
     public Visibility NotePlaceholderVisibility => string.IsNullOrEmpty(_note) ? Visibility.Visible : Visibility.Collapsed;
 
     public string FolderName => Fmt.FolderName(ProjectDir);
+    public override string ToString() => $"{MainLabel}, {Detail}";
     public string MainLabel => Terminal != null ? Terminal.Label : Fmt.MainLabel(Nickname, Title, ProjectDir);
     public string SecondaryText => Terminal != null ? FolderName : Fmt.SecondaryText(Nickname, Title, ProjectDir);
     public Visibility SecondaryVisibility => SecondaryText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

@@ -160,6 +160,33 @@ public sealed class CurrentListingTests
     }
 }
 
+/// <summary>A list item is read out as its row's text, so no row may fall back to its class name.</summary>
+public sealed class ScreenReaderTests
+{
+    [Fact]
+    public void EveryRowSaysWhatItIs()
+    {
+        const string id = "aaaa1111-0000-4000-8000-000000000001";
+        var info = new SessionInfo { SessionId = id, FilePath = "f", ProjectDir = @"C:\work\app", Title = "Fix login", LastActive = DateTimeOffset.Now };
+        var open = new CurrentRow(new RunningSession { Pid = 1, SessionId = id, State = RunState.Waiting, StatusUpdatedAt = DateTimeOffset.Now.AddMinutes(-2) }, info, false);
+        Assert.Equal("Fix login, needs you 2m, in app", open.ToString());
+        Assert.Contains("Can't resume", new CurrentRow(new GroupSession { Id = id, Title = "Fix login" }, null, true, false).ToString());
+        var live = new TerminalSession { RootPid = 1, RootName = "cmd.exe", ShellName = "Command Prompt", Folder = @"C:\work\app" };
+        var saved = TerminalCommands.ToSnapshot(live);
+        var snapshot = new SnapshotSessionRow { Session = new SnapshotSession { SessionId = id, ProjectDir = @"C:\work\app", Title = "Fix login", Note = "nearly done" } };
+        Assert.Equal("Fix login, closed, nearly done, in app", snapshot.ToString());
+        object[] rows =
+        {
+            open, new RecentRow { Info = info }, new GroupHeadingRow { Id = "abcd1234" }.Fill("Apps", "teal", false, new[] { open }), new GroupTerminalRow(saved, live, false), new TerminalRow(live),
+            snapshot, new SnapshotTerminalRow { Terminal = saved }, new SnapshotHeadingRow { Rows = new[] { snapshot } }, new SnapshotListItem { File = new SnapshotFile { Path = "x.json", Error = "bad" } },
+            new TerminalRunRow(TerminalCommands.Plan(saved)), new SaveCandidate { ProjectDir = @"C:\work\app", Title = "Fix login" }, new GroupCandidate { Member = new GroupMember(id, @"C:\work\app", null), Label = "Fix login" },
+            new NewSessionWindow.FolderChoice(@"C:\work\app", "app"),
+        };
+        Assert.All(rows, r => Assert.DoesNotContain("Stowdeck.", r.ToString()));
+        Assert.All(rows, r => Assert.False(string.IsNullOrWhiteSpace(r.ToString())));
+    }
+}
+
 /// <summary>Groups on a real window (never shown), with its own fake sessions and files.</summary>
 [Collection(UiThread.Collection)]
 public sealed class GroupWindowTests : IDisposable

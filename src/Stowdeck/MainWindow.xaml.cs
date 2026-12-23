@@ -816,6 +816,7 @@ public partial class MainWindow : Window
         {
             var running = await ScanRunningIdsAsync();
             var preSkipped = new List<string>();
+            int leftOpen = 0;
 
             var already = items.Where(i => i.SessionId != null && (shownOpen || running.Contains(i.SessionId))).ToList();
             if (already.Count > 0 && single)
@@ -833,7 +834,7 @@ public partial class MainWindow : Window
                 if (answer == OpenQuestions.OpenClosed)
                 {
                     items = items.Except(already).ToList();
-                    preSkipped.AddRange(already.Select(a => a.Label + ": already open"));
+                    leftOpen = already.Count; // as you asked, so it isn't reported as a problem
                 }
             }
 
@@ -875,7 +876,7 @@ public partial class MainWindow : Window
             foreach (var it in result.OpenedItems.Where(r => r.SessionId != null))
                 _launchGrace.Launched(it.SessionId!);
             result.Skipped.InsertRange(0, preSkipped);
-            ReportLaunch(result, single);
+            ReportLaunch(result, single, leftOpen);
 
             if (TabRecent.IsChecked == true) await LoadRecentAsync(); // show "running" badges straight away
             return result;
@@ -905,12 +906,12 @@ public partial class MainWindow : Window
         return why.Length == 0 ? "" : char.ToUpperInvariant(why[0]) + why[1..] + ".";
     }
 
-    private void ReportLaunch(LaunchResult r, bool single)
+    private void ReportLaunch(LaunchResult r, bool single, int leftOpen = 0)
     {
         var where = r.UsedPowerShellWindows ? "PowerShell window" : "Windows Terminal tab";
         int n = r.OpenedItems.Count;
         var opened = n == 0 ? "Nothing opened" : $"Opened {n} {where}{(n == 1 ? "" : "s")}";
-        SetAllStatus(opened + (r.Skipped.Count > 0 ? $", skipped {r.Skipped.Count}" : ""));
+        SetAllStatus(opened + (r.Skipped.Count > 0 ? $", skipped {r.Skipped.Count}" : "") + (leftOpen > 0 ? $", left {leftOpen} that {(leftOpen == 1 ? "was" : "were")} already open" : ""));
 
         // One session that couldn't be opened: say exactly why.
         if (single && n == 0 && r.Error == null && r.Skipped.Count == 1)

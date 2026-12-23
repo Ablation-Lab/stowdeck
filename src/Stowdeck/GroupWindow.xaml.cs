@@ -16,6 +16,7 @@ public sealed class GroupCandidate : Observable
     public string? OtherGroup { get; init; }
     public string Tooltip { get; init; } = "";
     public bool IsChecked { get => _isChecked; set => Set(ref _isChecked, value); }
+    public override string ToString() => $"{Label}, {Detail}";
     public string Detail => (OtherGroup == null ? "" : $"in {OtherGroup} · ") + Fmt.FolderName(Member.Folder);
 }
 

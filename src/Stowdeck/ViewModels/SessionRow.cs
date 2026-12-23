@@ -87,6 +87,8 @@ public abstract class SessionRow : Observable, INameableRow, IProjectRow, ISearc
     public string MainLabel => Fmt.MainLabel(Nickname, Title, ProjectFolder);
     public string SecondaryText => Fmt.SecondaryText(Nickname, Title, ProjectFolder);
     public string FolderName => Fmt.FolderName(ProjectFolder);
+    /// <summary>What a screen reader says for the row (a list item without a name of its own is read as this).</summary>
+    public override string ToString() => string.Join(", ", new[] { MainLabel, (StatusText + " " + StatusDetail).Trim(), Problem, ModelText, "in " + FolderName }.Where(x => !string.IsNullOrEmpty(x)));
     public string FolderTooltip => ProjectFolder ?? "The folder isn't known";
     public Visibility MissingVisibility => FolderMissing ? Visibility.Visible : Visibility.Collapsed;
     public Visibility GitTextVisibility => FolderMissing ? Visibility.Collapsed : Visibility.Visible;

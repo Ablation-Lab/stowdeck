@@ -206,7 +206,6 @@ The same steps work on the Current, Recent and Snapshots tabs.
 To open a second window on a session that's already open, choose **Open a second copy…** in its **⋯** menu. You're asked first, and Enter cancels, because two windows writing to one conversation can mix up its history.
 
 When a session is skipped, a message lists it with the reason. The reasons are:
-- It's already open and you chose to open only the closed ones.
 - No folder was recorded for it.
 - Its folder no longer exists.
 - Its conversation file has gone, so it can't be resumed.

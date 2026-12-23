@@ -18,6 +18,7 @@ public sealed class SnapshotListItem : Observable
     public IReadOnlyList<string> Colours => File.Snapshot is not { } s ? Array.Empty<string>()
         : s.Sessions.Select(x => x.Group).Concat(s.ValidTerminals.Select(t => t.Group)).Select(g => g?.Usable).OfType<SnapshotGroup>()
             .DistinctBy(g => g.Id).Take(6).Select(g => GroupColours.Resolve(g.Colour)).ToList();
+    public override string ToString() => $"{Name}, {When}, {Counts}";
     public string Tooltip => File.Path + (string.IsNullOrWhiteSpace(File.Snapshot?.Note) ? "" : "\n" + Fmt.Trim(File.Snapshot!.Note, 500));
 
     public SearchQuery? Query => _query;
@@ -62,6 +63,7 @@ public sealed class SnapshotHeadingRow : Observable
     private int Closed => Rows.Count - Open;
     private int WillOpen => Rows.Count(r => r.WillOpen);
     public string CountText => Closed == 0 ? $"{Open} open" : Open == 0 ? $"{Closed} closed" : $"{Open} open, {Closed} closed";
+    public override string ToString() => $"{(Group == null ? "" : "Group ")}{Name}, {CountText}";
     public string OpenText => GroupHeadingRow.OpenLabel(WillOpen, Closed);
     public Visibility OpenVisibility => WillOpen > 0 ? Visibility.Visible : Visibility.Collapsed;
     /// <summary>After something in it opened or closed.</summary>
@@ -105,6 +107,7 @@ public abstract class SnapshotRow : Observable, IProjectRow, IOpenableRow
     public bool IsOpen => IsRunning;
     public string FolderName => Fmt.FolderName(ProjectFolder);
     public string StateText => IsOpen ? "open" : "closed";
+    public override string ToString() => string.Join(", ", new[] { MainLabel, StateText, Problem, Note, "in " + FolderName }.Where(x => !string.IsNullOrWhiteSpace(x)));
     public bool IsDimmed => !IsOpen;
     public string? Problem => IsOpen ? null : FileGone ? "Can't resume: its conversation file has gone" : FolderMissing ? "Can't open: its folder has gone" : null;
     public Visibility ProblemVisibility => Problem == null ? Visibility.Collapsed : Visibility.Visible;
