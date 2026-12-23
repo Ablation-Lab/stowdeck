@@ -145,7 +145,8 @@ public sealed class SessionStore
         private readonly List<string> _cwds = new();
         private string? _firstPrompt, _lastPrompt, _aiTitle, _customTitle, _agentName, _continuedIn, _gitBranch;
         private DateTimeOffset? _firstTs, _lastTs;
-        private ModelInfo? _model;
+        private Reply? _reply;
+        private ModelInfo? _model; // made from _reply when first asked for
         private bool _hasConversation;
 
         public ParseState(string path) => _path = path;
@@ -156,6 +157,7 @@ public sealed class SessionStore
             _cwds.Clear();
             _firstPrompt = _lastPrompt = _aiTitle = _customTitle = _agentName = _continuedIn = _gitBranch = null;
             _firstTs = _lastTs = null;
+            _reply = null;
             _model = null;
             _hasConversation = false;
         }
@@ -190,7 +192,7 @@ public sealed class SessionStore
                     // has the latest activity, last-prompt and ai-title (Claude re-emits those constantly).
                     // Everything appended later is still read in full.
                     ReadLines(fs, 0, HeadBytes, carry, skipPartialFirst: false);
-                    _model = null; // the head's replies are old: only one in the tail can be the latest
+                    _reply = null; // the head's replies are old: only one in the tail can be the latest
                     _offset = ReadLines(fs, len - TailBytes, len, carry, skipPartialFirst: true);
                 }
                 else
@@ -303,12 +305,14 @@ public sealed class SessionStore
                     case "assistant":
                     case "system":
                         if (type != "system") _hasConversation = true;
+                        DateTimeOffset? at = null;
                         if (Str(root, "timestamp") is { } ts && DateTimeOffset.TryParse(ts, out var t))
                         {
+                            at = t;
                             _firstTs ??= t;
                             if (_lastTs == null || t > _lastTs) _lastTs = t;
                         }
-                        if (type == "assistant" && ReadModel(root) is { } model) _model = model;
+                        if (type == "assistant") ReadReply(root, at);
                         if (type == "user" && ExtractUserText(root) is { } text)
                         {
                             _firstPrompt ??= text;
@@ -343,21 +347,34 @@ public sealed class SessionStore
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
         /// <summary>
-        /// The model, effort and context of a reply, or null for a subagent's (sidechain) or a synthetic one. The effort is
+        /// The latest main-conversation reply so far. Kept as read and only turned into a <see cref="ModelInfo"/> when the
+        /// session is asked for, because a long transcript has thousands of replies and just the last one counts.
+        /// </summary>
+        private readonly record struct Reply(string Model, string? Effort, long? Context, DateTimeOffset? At);
+
+        /// <summary>
+        /// Notes a reply's model, effort and context, unless it's a subagent's (sidechain) or a synthetic one. The effort is
         /// the level Claude Code recorded on the reply itself; a reply without one leaves it out.
         /// </summary>
-        private static ModelInfo? ReadModel(JsonElement root)
+        private void ReadReply(JsonElement root, DateTimeOffset? at)
         {
-            if (True(root, "isSidechain")) return null;
-            if (!root.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object) return null;
+            if (True(root, "isSidechain")) return;
+            if (!root.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object) return;
+            if (!msg.TryGetProperty("model", out var id) || id.ValueKind != JsonValueKind.String || id.ValueEquals("<synthetic>"u8)) return;
             long? context = null;
             if (msg.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
-                foreach (var part in new[] { "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens" })
-                    if (usage.TryGetProperty(part, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) && n >= 0)
-                        context = (context ?? 0) + n;
-            DateTimeOffset? at = DateTimeOffset.TryParse(Str(root, "timestamp"), out var t) ? t : null;
-            return ModelInfo.From(Str(msg, "model"), Str(root, "effort"), context, at);
+                context = Tokens(usage, "input_tokens"u8, Tokens(usage, "cache_creation_input_tokens"u8, Tokens(usage, "cache_read_input_tokens"u8, null)));
+            // The same model and effort as before is the usual case: keep those strings instead of making new ones.
+            var model = _reply is { } r && id.ValueEquals(r.Model) ? r.Model : id.GetString()!;
+            string? effort = null;
+            if (root.TryGetProperty("effort", out var e) && e.ValueKind == JsonValueKind.String)
+                effort = _reply is { Effort: { } old } && e.ValueEquals(old) ? old : e.GetString();
+            _reply = new Reply(model, effort, context, at);
+            _model = null;
         }
+
+        private static long? Tokens(JsonElement usage, ReadOnlySpan<byte> name, long? sum) =>
+            usage.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) && n >= 0 ? (sum ?? 0) + n : sum;
 
         private static bool True(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
@@ -430,7 +447,7 @@ public sealed class SessionStore
                 Started = _firstTs,
                 ContinuedIn = _continuedIn,
                 GitBranch = _gitBranch,
-                Model = _model,
+                Model = _model ??= _reply is { } r ? ModelInfo.From(r.Model, r.Effort, r.Context, r.At) : null,
             };
         }
     }
