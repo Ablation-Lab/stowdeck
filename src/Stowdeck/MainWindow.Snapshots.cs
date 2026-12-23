@@ -46,6 +46,7 @@ public partial class MainWindow
         {
             _snapshotStatus = SnapshotListItem.Count(items.Count, "snapshot");
             UpdateNotes(files);
+            Updated(TabSnapshots);
         }
         UpdateStatus();
 
@@ -122,7 +123,7 @@ public partial class MainWindow
     {
         if (SelectedSnapshot is { } snap) SnapshotMeta.Text = SnapshotListing.Describe(snap.CreatedAt, _snapshotRows);
         foreach (var h in SnapshotSessions.Items.OfType<SnapshotHeadingRow>()) h.Refresh();
-        (RestoreButton.Content, RestoreButton.IsEnabled) = SnapshotListing.MainButton(_snapshotRows);
+        (OpenSnapshotButton.Content, OpenSnapshotButton.IsEnabled) = SnapshotListing.MainButton(_snapshotRows);
     }
 
     /// <summary>The timed refresh: what's open may have changed. The rows stay, so selection and scrolling do too.</summary>
@@ -138,6 +139,7 @@ public partial class MainWindow
         }
         foreach (var row in rows.OfType<SnapshotSessionRow>()) row.IsRunning = row.NameableSessionId is { } id && running.Contains(id);
         UpdateSnapshotState();
+        Updated(TabSnapshots);
     }
 
     // ------------------------------------------------------------ search
@@ -166,7 +168,7 @@ public partial class MainWindow
 
     // ------------------------------------------------------------ opening
 
-    private async void RestoreSnapshot_Click(object sender, RoutedEventArgs e) => await OpenFromSnapshotAsync(_snapshotRows, "this snapshot");
+    private async void OpenSnapshot_Click(object sender, RoutedEventArgs e) => await OpenFromSnapshotAsync(_snapshotRows, "this snapshot");
 
     private async void OpenSnapshotGroup_Click(object sender, RoutedEventArgs e)
     {

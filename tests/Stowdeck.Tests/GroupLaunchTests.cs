@@ -214,7 +214,7 @@ public sealed class GroupOpenTests : IDisposable
         var w = await Open();
         await w.LoadSnapshotsAsync(refreshRunning: true);
         Assert.Contains("5 sessions in 2 groups: 1 open now, 3 closed, 1 can't be resumed.", w.SnapshotMeta.Text);
-        Assert.Equal(("Open 3 closed", true), ((string)w.RestoreButton.Content, w.RestoreButton.IsEnabled));
+        Assert.Equal(("Open 3 closed", true), ((string)w.OpenSnapshotButton.Content, w.OpenSnapshotButton.IsEnabled));
         var research = w.SnapshotSessions.Items.OfType<SnapshotHeadingRow>().ElementAt(1);
         await w.OpenFromSnapshotAsync(research.Rows, "this group");
         var line = Visible(Assert.Single(_started).Psi);
@@ -223,13 +223,13 @@ public sealed class GroupOpenTests : IDisposable
         Assert.Contains("--resume " + G(2), line);
         Assert.DoesNotContain(G(3), line); // already open
         Assert.DoesNotContain(G(99), line);
-        Assert.Equal("Open 2 closed", w.RestoreButton.Content); // the one just opened counts as open
+        Assert.Equal("Open 2 closed", w.OpenSnapshotButton.Content); // the one just opened counts as open
 
         _started.Clear();
         await w.OpenFromSnapshotAsync(w.SnapshotSessions.Items.OfType<SnapshotRow>().ToList(), "this snapshot");
         Assert.Equal(2, _started.Count); // its group's window, and one for the session outside groups
         Assert.All(_started, x => Assert.DoesNotContain("calc", Visible(x.Psi), StringComparison.OrdinalIgnoreCase));
-        Assert.Equal(("Nothing to open", false), ((string)w.RestoreButton.Content, w.RestoreButton.IsEnabled)); // one of them can't be
+        Assert.Equal(("Nothing to open", false), ((string)w.OpenSnapshotButton.Content, w.OpenSnapshotButton.IsEnabled)); // one of them can't be
         w.Close();
     });
 

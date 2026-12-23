@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<RecentRow> _recentRows = new();
     /// <summary>Terminal sessions that aren't Claude Code (Terminals tab). Read-only detection, like Current.</summary>
     private readonly TerminalScanner _terminalScanner;
+    private readonly RowColumns _columns;
     private readonly ObservableCollection<TerminalRow> _terminalRows = new();
     private Task? _terminalRefresh;
     private string _terminalStatus = "";
@@ -42,7 +43,7 @@ public partial class MainWindow : Window
     private Task? _currentRefresh;
     private bool _recentLoaded, _recentLoading, _launching;
     private CancellationTokenSource? _recentCts;
-    private string _currentStatus = "", _recentStatus = "", _snapshotStatus = "";
+    private string _recentStatus = "", _snapshotStatus = "";
     private DateTime _lastCurrentRefresh = DateTime.MinValue;
 
     /// <summary>Where the window's lists come from. Tests and previews pass their own; the app uses the real ones.</summary>
@@ -54,9 +55,11 @@ public partial class MainWindow : Window
         public NicknameStore Names { get; init; } = new();
         public TerminalScanner Terminals { get; init; } = new();
         public GroupStore Groups { get; init; } = new();
+        /// <summary>Where the window was last time. Only the app itself remembers it.</summary>
+        public WindowMemory? Memory { get; init; }
     }
 
-    public MainWindow() : this(new Sources()) { }
+    public MainWindow() : this(new Sources { Memory = new WindowMemory() }) { }
 
     internal MainWindow(Sources sources)
     {
@@ -66,23 +69,27 @@ public partial class MainWindow : Window
         _names = sources.Names;
         _terminalScanner = sources.Terminals;
         _groups = sources.Groups;
+        _memory = sources.Memory;
         InitializeComponent();
         CurrentList.ItemsSource = _currentItems;
         RecentList.ItemsSource = _recentRows;
         TerminalList.ItemsSource = _terminalRows;
         InitSearch();
         InitTheme();
-        var columns = (RowColumns)Resources["Columns"];
-        SizeChanged += (_, e) => columns.Fit(e.NewSize.Width);
+        _columns = (RowColumns)Resources["Columns"];
+        SizeChanged += (_, e) => { _columns.Fit(e.NewSize.Width); UpdateStatus(); };
         _git.Updated += GitChecked;
         ShowVersion(BuildInfo.Current, null);
         ShowRuntime(DotNetRuntime.Current, null, null);
+        _noticeTimer.Tick += (_, _) => HideNotice();
+        RecallWindow();
         _timer.Tick += async (_, _) => await AutoRefreshAsync();
         Loaded += async (_, _) =>
         {
             _ = CheckForUpdatesAsync(); // background, once; never delays startup
             _ = CheckRuntimeAsync();    // likewise, in parallel
             _ = LoadNotesAsync();       // snapshot notes, for the search box
+            ShowTab();                  // the one it was on last time
             await RefreshCurrentAsync();
             _timer.Start();
         };
@@ -94,37 +101,13 @@ public partial class MainWindow : Window
             else if (TabTerminals.IsChecked == true) await RefreshTerminalsAsync();
             else await RefreshRunningBadgesAsync();
         };
-        Closed += (_, _) => { _timer.Stop(); _recentCts?.Cancel(); };
+        Closed += (_, _) => { _timer.Stop(); _noticeTimer.Stop(); _recentCts?.Cancel(); };
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
         Theme.ApplyTitleBar(this);
-    }
-
-    // ============================================================ tabs
-
-    private void Tab_Checked(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded) return;
-        bool cur = TabCurrent.IsChecked == true, rec = TabRecent.IsChecked == true, snap = TabSnapshots.IsChecked == true,
-             term = TabTerminals.IsChecked == true;
-        PanelCurrent.Visibility = BarCurrent.Visibility = cur ? Visibility.Visible : Visibility.Collapsed;
-        PanelRecent.Visibility = BarRecent.Visibility = rec ? Visibility.Visible : Visibility.Collapsed;
-        PanelSnapshots.Visibility = BarSnapshots.Visibility = snap ? Visibility.Visible : Visibility.Collapsed;
-        PanelTerminals.Visibility = BarTerminals.Visibility = term ? Visibility.Visible : Visibility.Collapsed;
-        SearchBar.Visibility = term ? Visibility.Collapsed : Visibility.Visible; // one search for the three lists
-        SearchConversationsBox.Visibility = snap ? Visibility.Collapsed : Visibility.Visible; // snapshots are searched by what's in their files
-        UpdateSearchHint();
-        ShowGroupState();
-        if (term) _ = RefreshTerminalsAsync();
-
-        if (cur) _ = RefreshCurrentAsync();
-        if (rec && !_recentLoaded) _ = LoadRecentAsync();
-        else if (rec) _ = LoadRecentAsync(quiet: true);
-        if (snap) _ = LoadSnapshotsAsync(refreshRunning: true);
-        UpdateStatus();
     }
 
     private void Settings_Click(object sender, RoutedEventArgs e) => new SettingsWindow { Owner = this }.ShowDialog();
@@ -140,7 +123,7 @@ public partial class MainWindow : Window
     private async Task RunToolAsync(ProjectTool tool, string dir, string? vsCode)
     {
         var name = Fmt.FolderName(dir);
-        // The same folder checks as Open and Restore (a full, existing local path with nothing that can't be quoted),
+        // The same folder checks as Open (a full, existing local path with nothing that can't be quoted),
         // plus Windows' normal form, so "demo." can't open "demo".
         if (await Task.Run(() => ProjectTools.CheckFolderPath(dir) ?? Launcher.Validate(new LaunchItem(dir, null, name))) is { } why)
         {
@@ -318,33 +301,6 @@ public partial class MainWindow : Window
         if (!_query.IsEmpty) EvaluateSearch(); // the folder's current branch is searchable
     });
 
-    /// <summary>Opens the help on the topic for the tab you're on.</summary>
-    private void ShowHelp()
-    {
-        var topic = TabRecent.IsChecked == true ? HelpContent.Recent
-            : TabSnapshots.IsChecked == true ? HelpContent.Snapshots
-            : TabTerminals.IsChecked == true ? HelpContent.Terminals
-            : HelpContent.Current;
-        new HelpWindow(topic) { Owner = this }.ShowDialog();
-    }
-
-    protected override void OnPreviewKeyDown(KeyEventArgs e)
-    {
-        if (e.Key == Key.F1 && !e.Handled)
-        {
-            e.Handled = true;
-            ShowHelp();
-            return;
-        }
-        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && !e.Handled)
-        {
-            e.Handled = true;
-            FocusSearch();
-            return;
-        }
-        base.OnPreviewKeyDown(e);
-    }
-
     // ============================================================ version footer
 
     /// <summary>
@@ -404,7 +360,7 @@ public partial class MainWindow : Window
     private void ShowVersion(BuildInfo build, UpdateStatus? status)
     {
         bool update = status?.State == UpdateState.UpdateAvailable;
-        VersionRun.Text = "  ·  " + build.FooterText + (update ? " · update available" : "");
+        VersionRun.Text = build.FooterText + (update ? " · update available" : "");
         VersionRun.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, update ? "Warn" : "Faint");
 
         var tip = new List<string> { $"Stowdeck {build.Version}" };
@@ -412,15 +368,6 @@ public partial class MainWindow : Window
         if (build.BuildDate is { } d) tip.Add("Built " + d.ToLocalTime().ToString("d MMM yyyy HH:mm"));
         if (status != null) tip.Add(status.Detail);
         VersionRun.ToolTip = string.Join("\n", tip);
-    }
-
-    private void UpdateStatus()
-    {
-        StatusText.Text = TabCurrent.IsChecked == true ? _currentStatus
-            : TabRecent.IsChecked == true ? _recentStatus
-            : TabTerminals.IsChecked == true ? _terminalStatus
-            : _snapshotStatus;
-        StatusText.Text += SearchStatus();
     }
 
     /// <summary>Running session ids from a scan, plus sessions we just opened that haven't registered yet.</summary>
@@ -494,17 +441,17 @@ public partial class MainWindow : Window
             SaveCurrentButton.IsEnabled = running.Any(r => r.ProjectDir != null);
             ShowGroupState();
 
-            int working = running.Count(r => r.Running.State == RunState.Working);
-            int waiting = running.Count(r => r.Running.State == RunState.Waiting);
-            int unmatched = running.Count(r => r.Running.State == RunState.Unmatched);
-            _currentStatus = $"{running.Count} running" + (working > 0 ? $" · {working} working" : "") +
-                             (waiting > 0 ? $" · {waiting} need{(waiting == 1 ? "s" : "")} input" : "") +
-                             (unmatched > 0 ? $" · {unmatched} unmatched" : "") + $" · updated {DateTime.Now:HH:mm:ss}";
+            _running = running.Count;
+            _working = running.Count(r => r.Running.State == RunState.Working);
+            _needsYou = running.Count(r => r.Running.State == RunState.Waiting);
+            _unmatched = running.Count(r => r.Running.State == RunState.Unmatched);
+            _currentError = null;
+            Updated(TabCurrent);
         }
         catch (Exception ex)
         {
             App.Log(ex);
-            _currentStatus = "Refresh failed: " + ex.Message;
+            _currentError = "Couldn't refresh: " + ex.Message;
         }
         finally
         {
@@ -520,8 +467,6 @@ public partial class MainWindow : Window
         await RefreshCurrentAsync();
         if (TabTerminals.IsChecked == true) await RefreshTerminalsAsync();
     }
-
-    private async void RefreshCurrent_Click(object sender, RoutedEventArgs e) => await RefreshCurrentAsync();
 
     private async void SaveCurrent_Click(object sender, RoutedEventArgs e)
     {
@@ -551,14 +496,13 @@ public partial class MainWindow : Window
             var grouped = GroupRules.MatchTerminals(data, _terminalRows, r => TerminalCommands.ToSnapshot(r.Session)).Where(m => m.Live != null).ToDictionary(m => m.Live!, m => m.Group);
             foreach (var r in _terminalRows) r.SetGroup(grouped.GetValueOrDefault(r));
             TerminalsEmpty.Visibility = _terminalRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            int agents = _terminalRows.Count(r => r.Session.AgentName != null);
-            _terminalStatus = $"{_terminalRows.Count} terminal{(_terminalRows.Count == 1 ? "" : "s")}" +
-                              (agents > 0 ? $" · {agents} agent{(agents == 1 ? "" : "s")}" : "") + $" · updated {DateTime.Now:HH:mm:ss}";
+            _terminalStatus = SnapshotListItem.Count(_terminalRows.Count, "terminal");
+            Updated(TabTerminals);
         }
         catch (Exception ex)
         {
             App.Log(ex);
-            _terminalStatus = "Refresh failed: " + ex.Message;
+            _terminalStatus = "Couldn't refresh: " + ex.Message;
         }
         finally
         {
@@ -575,7 +519,7 @@ public partial class MainWindow : Window
     private void UpdateTerminalSelection()
     {
         int n = _terminalRows.Count(r => r.IsChecked && r.CanSave);
-        TerminalSelectionText.Text = n == 0 ? "Auto-refreshes every 10 s · tick terminals to save them in a snapshot" : $"{n} ticked";
+        SaveTerminalsButton.ToolTip = n == 0 ? "Save a snapshot of your running Claude Code sessions. Tick terminals to save them too." : $"Save a snapshot: {(n == 1 ? "the ticked terminal" : $"the {n} ticked terminals")}, and your running Claude Code sessions";
     }
 
     /// <summary>Space ticks the selected terminals, Enter shows the first one's window, Ctrl+C copies their names.</summary>
@@ -601,8 +545,6 @@ public partial class MainWindow : Window
             CopyNames(rows.Select(r => r.MainLabel).ToList());
         }
     }
-
-    private async void RefreshTerminals_Click(object sender, RoutedEventArgs e) => await RefreshTerminalsAsync();
 
     private async void SaveTerminals_Click(object sender, RoutedEventArgs e)
     {
@@ -649,11 +591,7 @@ public partial class MainWindow : Window
 
     // ============================================================ recent
 
-    private TimeSpan RecentWindow =>
-        Win3d.IsChecked == true ? TimeSpan.FromDays(3)
-        : Win7d.IsChecked == true ? TimeSpan.FromDays(7)
-        : Win30d.IsChecked == true ? TimeSpan.FromDays(30)
-        : TimeSpan.FromHours(24);
+    private TimeSpan RecentWindow => TimeSpan.FromDays(Ranges.First(r => r.Range.IsChecked == true).Days);
 
     private void Window_Checked(object sender, RoutedEventArgs e)
     {
@@ -710,7 +648,8 @@ public partial class MainWindow : Window
             SearchAfterRefresh();
 
             RecentEmpty.Visibility = _recentRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            _recentStatus = $"{_recentRows.Count} session{(_recentRows.Count == 1 ? "" : "s")} · updated {DateTime.Now:HH:mm:ss}";
+            _recentStatus = SnapshotListItem.Count(_recentRows.Count, "session");
+            Updated(TabRecent);
         }
         catch (OperationCanceledException)
         {
@@ -722,7 +661,7 @@ public partial class MainWindow : Window
             if (!quiet)
             {
                 _recentLoaded = false; // retry next time the tab is shown
-                _recentStatus = "Load failed: " + ex.Message;
+                _recentStatus = "Couldn't load: " + ex.Message;
             }
         }
         finally
@@ -742,10 +681,10 @@ public partial class MainWindow : Window
     {
         int n = _recentRows.Count(r => r.IsChecked);
         int hidden = HiddenTicked();
-        RecentSelectionText.Text = n == 0 ? "Tick sessions to reopen or save"
-            : $"{n} selected" + (hidden > 0 ? $" ({hidden} hidden by the search)" : "");
-        ReopenButton.IsEnabled = SaveRecentButton.IsEnabled = n > 0;
-        ReopenButton.Content = n > 0 ? $"Reopen selected ({n})" : "Reopen selected";
+        RecentSelectionText.Text = n == 0 ? "" : $"{n} ticked" + (hidden > 0 ? $", {hidden} hidden by the search" : "");
+        OpenSelectedButton.IsEnabled = SaveRecentButton.IsEnabled = n > 0;
+        OpenSelectedButton.Content = n > 0 ? $"Open selected ({n})" : "Open selected";
+        OpenSelectedButton.ToolTip = SaveRecentButton.ToolTip = n > 0 ? null : "Tick sessions first";
     }
 
     private void SelectToday_Click(object sender, RoutedEventArgs e)
@@ -758,9 +697,7 @@ public partial class MainWindow : Window
         foreach (var r in _recentRows) r.IsChecked = false;
     }
 
-    private async void RefreshRecent_Click(object sender, RoutedEventArgs e) => await LoadRecentAsync();
-
-    private async void Reopen_Click(object sender, RoutedEventArgs e)
+    private async void OpenSelected_Click(object sender, RoutedEventArgs e)
     {
         var items = _recentRows.Where(r => r.IsChecked)
             .Select(r => new LaunchItem(r.Info.ProjectDir ?? "", r.Info.SessionId, r.FolderName, r.Nickname))
@@ -804,7 +741,7 @@ public partial class MainWindow : Window
         foreach (var row in OpenSessions.ToList())
         {
             if (row.ProjectDir == null) continue;
-            var id = row.Info != null ? row.SessionId : null; // no transcript yet => restore as a fresh session
+            var id = row.Info != null ? row.SessionId : null; // no transcript yet => it opens as a fresh session
             if (id != null && !seen.Add(id)) continue;
             // Unmatched and starting rows have no session ID, so opening them later would start a *new* conversation:
             // they're left for you to tick deliberately.
@@ -852,8 +789,7 @@ public partial class MainWindow : Window
             var path = _snapshots.Save(dlg.Result);
             TabSnapshots.IsChecked = true; // switches tab
             await LoadSnapshotsAsync(path);
-            _snapshotStatus = $"Saved \"{dlg.Result.Name}\"";
-            UpdateStatus();
+            SetAllStatus($"Saved “{dlg.Result.Name}”");
         }
         catch (Exception ex)
         {
@@ -968,18 +904,12 @@ public partial class MainWindow : Window
         return why.Length == 0 ? "" : char.ToUpperInvariant(why[0]) + why[1..] + ".";
     }
 
-    private void SetAllStatus(string status)
-    {
-        _currentStatus = _recentStatus = _snapshotStatus = status;
-        UpdateStatus();
-    }
-
     private void ReportLaunch(LaunchResult r, bool single)
     {
         var where = r.UsedPowerShellWindows ? "PowerShell window" : "Windows Terminal tab";
         int n = r.OpenedItems.Count;
         var opened = n == 0 ? "Nothing opened" : $"Opened {n} {where}{(n == 1 ? "" : "s")}";
-        SetAllStatus(opened + (r.Skipped.Count > 0 ? $" \u00B7 skipped {r.Skipped.Count}" : ""));
+        SetAllStatus(opened + (r.Skipped.Count > 0 ? $", skipped {r.Skipped.Count}" : ""));
 
         // One session that couldn't be opened: say exactly why.
         if (single && n == 0 && r.Error == null && r.Skipped.Count == 1)

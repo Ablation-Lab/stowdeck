@@ -291,16 +291,14 @@ public partial class MainWindow
         UpdateStatus();
     }
 
-    /// <summary>" · 3 of 40 match" on the Current and Recent tabs while searching.</summary>
+    /// <summary>"3 of 40 match", beside the search box.</summary>
     private string SearchStatus()
     {
-        if (_query.IsEmpty) return "";
-        if (TabSnapshots.IsChecked == true) return $" · {SnapshotList.Items.Count} match{(SnapshotList.Items.Count == 1 ? "es" : "")}";
-        IReadOnlyCollection<ISearchableRow>? rows = TabCurrent.IsChecked == true ? _currentItems.OfType<ISearchableRow>().ToList()
-            : TabRecent.IsChecked == true ? _recentRows : null;
-        if (rows == null || rows.Count == 0) return "";
-        int n = rows.Count(r => r.IsSearchMatch);
-        return $" · {n} of {rows.Count} match{(n == 1 ? "es" : "")}";
+        if (_query.IsEmpty || _conversationSearching) return "";
+        var (n, all) = TabSnapshots.IsChecked == true ? (SnapshotList.Items.Count, (SnapshotList.ItemsSource as System.Collections.ICollection)?.Count ?? 0)
+            : TabCurrent.IsChecked == true ? (_currentItems.OfType<SessionRow>().Count(r => r.IsSearchMatch), _currentItems.OfType<SessionRow>().Count())
+            : TabRecent.IsChecked == true ? (_recentRows.Count(r => r.IsSearchMatch), _recentRows.Count) : (0, 0);
+        return all == 0 ? "" : $"{n} of {all} match{(n == 1 ? "es" : "")}";
     }
 
     /// <summary>Ticked Recent rows the search hides (they're still reopened or saved with the others).</summary>

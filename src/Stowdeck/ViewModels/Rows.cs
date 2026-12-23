@@ -201,7 +201,7 @@ public interface INameableRow
 }
 
 /// <summary>
-/// Status colours (Current tab dots and words, Terminals tab types), taken from the palette in use (the Status* keys
+/// Status colours (the dots and words on the Current tab), taken from the palette in use (the Status* keys
 /// in Themes/Dark.xaml and Light.xaml). Frozen copies, so rows can be built on any thread; rows re-read them on
 /// <see cref="CurrentRow.RefreshTheme"/> after a theme change.
 /// </summary>
@@ -212,7 +212,6 @@ internal static class Brushes2
     public static SolidColorBrush Waiting { get; private set; } = Fallback;
     public static SolidColorBrush Idle { get; private set; } = Fallback;
     public static SolidColorBrush Other { get; private set; } = Fallback;
-    public static SolidColorBrush Unmatched { get; private set; } = Fallback;
 
     public static void Use(ResourceDictionary palette)
     {
@@ -221,7 +220,6 @@ internal static class Brushes2
         Waiting = Get("StatusWaiting");
         Idle = Get("StatusIdle");
         Other = Get("StatusOther");
-        Unmatched = Get("StatusUnmatched");
     }
 
     private static SolidColorBrush Frozen(Color c)

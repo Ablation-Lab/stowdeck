@@ -12,17 +12,15 @@
     <SolidColorBrush x:Key="Muted" Color="#AEB2BA"/>           <!-- secondary text -->
     <SolidColorBrush x:Key="Faint" Color="#9CA1AA"/>           <!-- tertiary text: IDs, the footer, hints -->
     <SolidColorBrush x:Key="Accent" Color="#D98A6A"/>          <!-- primary button, focus rings, ticks -->
-    <SolidColorBrush x:Key="AccentText" Color="#1B1C1F"/>      <!-- text on Accent, Warn, Note and Good fills -->
+    <SolidColorBrush x:Key="AccentText" Color="#1B1C1F"/>      <!-- text on the primary button and ticks -->
     <SolidColorBrush x:Key="Warn" Color="#E88787"/>            <!-- errors, "folder missing", out-of-date footer -->
-    <SolidColorBrush x:Key="Note" Color="#C9B37E"/>            <!-- notes, the git badge -->
-    <SolidColorBrush x:Key="Good" Color="#7FB685"/>            <!-- "running" badge -->
+    <SolidColorBrush x:Key="Note" Color="#C9B37E"/>            <!-- notes, clean-up warnings -->
     <SolidColorBrush x:Key="SearchHit" Color="#D98A6A"/>       <!-- search highlight -->
     <SolidColorBrush x:Key="SearchHitText" Color="#1B1C1F"/>   <!-- text on the search highlight -->
     <SolidColorBrush x:Key="StatusWorking" Color="#E5B567"/>   <!-- Current tab: working -->
-    <SolidColorBrush x:Key="StatusWaiting" Color="#7AA7E0"/>   <!-- needs input; agents on Terminals -->
+    <SolidColorBrush x:Key="StatusWaiting" Color="#7AA7E0"/>   <!-- needs you -->
     <SolidColorBrush x:Key="StatusIdle" Color="#9CA1AA"/>      <!-- idle: a hollow ring -->
-    <SolidColorBrush x:Key="StatusOther" Color="#9CA1AA"/>     <!-- other states -->
-    <SolidColorBrush x:Key="StatusUnmatched" Color="#E88787"/> <!-- unmatched -->
+    <SolidColorBrush x:Key="StatusOther" Color="#9CA1AA"/>     <!-- closed and other states -->
     <SolidColorBrush x:Key="GroupTeal" Color="#4FB0A5"/>     <!-- group colour -->
     <SolidColorBrush x:Key="GroupViolet" Color="#A48AE0"/>   <!-- group colour -->
     <SolidColorBrush x:Key="GroupPink" Color="#D583AE"/>     <!-- group colour -->

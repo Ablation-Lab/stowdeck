@@ -5,12 +5,12 @@ using System.Text.Json.Serialization;
 
 namespace Stowdeck.Services;
 
-/// <summary>How Open, Reopen selected and Restore open sessions.</summary>
+/// <summary>How sessions and terminals are opened.</summary>
 public enum OpenMode
 {
     /// <summary>A separate Windows PowerShell console window (the default).</summary>
     PowerShellWindow,
-    /// <summary>A tab in a Windows Terminal window.</summary>
+    /// <summary>A tab in a Windows Terminal window: one window for each group, one for everything else opened together.</summary>
     WindowsTerminalTab,
 }
 

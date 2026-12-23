@@ -24,7 +24,7 @@ public sealed record CliOptions(string Command, string? Note = null, string? Nam
 public static class Cli
 {
     public const string Usage = """
-        Stowdeck - see, save and reopen Claude Code sessions.
+        Stowdeck - see, group, save and open Claude Code sessions.
 
         Usage:
           Stowdeck.exe                         open the app (brings an open window to the front)
@@ -39,7 +39,7 @@ public static class Cli
           Stowdeck.exe --mcp                   run the local MCP connector (stdio, for Claude Desktop/Code)
           Stowdeck.exe --help | --version
 
-        --no-messages leaves out the first and last messages, showing only titles, folders, times and IDs.
+        --no-messages leaves out the first and last messages, showing only titles, folders, models, groups, times and IDs.
         --hide-temp leaves out untitled sessions in temp folders (short throwaway runs) and says how many.
 
         Exit codes: 0 ok, 1 nothing to do or error, 2 usage error.
@@ -169,6 +169,7 @@ public static class Cli
     {
         var running = SessionQueries.GetRunning(new RunningScanner(), new SessionStore());
         var names = new NicknameStore();
+        var groups = new GroupStore().Current; // read only: joining a group by a folder rule is worked out, not saved
         int hidden = 0;
         if (o.HideTemp)
         {
@@ -189,6 +190,9 @@ public static class Cli
                 title = e.Running.Name ?? e.Info?.Title,
                 lastMessage = o.NoMessages ? null : e.Info?.LastPrompt,
                 lastActive = e.LastActive,
+                model = e.Info?.Model?.ModelId,
+                effort = e.Info?.Model?.Effort,
+                group = SessionQueries.GroupOf(groups, e)?.Name,
             }), Json));
             return 0;
         }
@@ -202,6 +206,7 @@ public static class Cli
             w.WriteLine($"  {StatusText(e.Running),-12} {Fmt.FolderName(e.ProjectDir)}  ·  {Fmt.Ago(e.LastActive)}{(e.FolderMissing ? "  ·  FOLDER MISSING" : "")}");
             if (names.Get(e.Running.SessionId) is { } nick) w.WriteLine($"  {"",-12} name: {Fmt.Trim(nick, 100)}");
             if ((e.Running.Name ?? e.Info?.Title) is { } title) w.WriteLine($"  {"",-12} {Fmt.Trim(title, 100)}");
+            if (ModelAndGroup(e.Info?.Model, SessionQueries.GroupOf(groups, e)) is { } about) w.WriteLine($"  {"",-12} {about}");
             if (!o.NoMessages && e.Info?.LastPrompt is { } lp) w.WriteLine($"  {"",-12} last: {Fmt.Trim(lp, 100)}");
             w.WriteLine($"  {"",-12} {e.ProjectDir ?? "(folder unknown)"}  ·  " +
                         (e.Running.SessionId != null ? "session " + e.Running.SessionId : "no session id") + $"  ·  PID {e.Running.Pid}");
@@ -209,6 +214,11 @@ public static class Cli
         if (hidden > 0) { w.WriteLine(); w.WriteLine(HiddenNote(hidden).TrimStart()); }
         return 0;
     }
+
+    /// <summary>"Opus 5.6 · high  ·  group: Apps", whatever of it is known; null for nothing.</summary>
+    internal static string? ModelAndGroup(ModelInfo? model, SessionGroup? group) =>
+        model == null && group == null ? null
+        : string.Join("  ·  ", new[] { model?.Label, group == null ? null : "group: " + group.Name }.Where(x => x != null));
 
     /// <summary>An untitled, unnamed session in a temp folder: usually a short throwaway run from a script or tool.</summary>
     internal static bool IsThrowaway(string? title, string? nickname, string? folder) =>
@@ -224,6 +234,7 @@ public static class Cli
         var running = new RunningScanner().Scan().Where(r => r.SessionId != null).Select(r => r.SessionId!)
                                               .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var names = new NicknameStore();
+        var groups = new GroupStore().Current;
         int hidden = 0;
         if (o.HideTemp)
         {
@@ -243,6 +254,9 @@ public static class Cli
                 lastMessage = o.NoMessages ? null : s.LastPrompt,
                 lastActive = s.LastActive,
                 running = running.Contains(s.SessionId),
+                model = s.Model?.ModelId,
+                effort = s.Model?.Effort,
+                group = GroupRules.GroupOf(groups, s.SessionId)?.Name,
             }), Json));
             return 0;
         }
@@ -255,6 +269,7 @@ public static class Cli
             w.WriteLine($"  {Fmt.When(s.LastActive),-16} {Fmt.FolderName(s.ProjectDir)}{(running.Contains(s.SessionId) ? "  ·  running" : "")}");
             if (names.Get(s.SessionId) is { } nick) w.WriteLine($"  {"",-16} name: {Fmt.Trim(nick, 100)}");
             if (s.Title != null) w.WriteLine($"  {"",-16} {Fmt.Trim(s.Title, 100)}");
+            if (ModelAndGroup(s.Model, GroupRules.GroupOf(groups, s.SessionId)) is { } about) w.WriteLine($"  {"",-16} {about}");
             if (!o.NoMessages && (s.LastPrompt ?? s.FirstPrompt) is { } lp) w.WriteLine($"  {"",-16} last: {Fmt.Trim(lp, 100)}");
             w.WriteLine($"  {"",-16} {s.ProjectDir}  ·  session {s.SessionId}");
         }

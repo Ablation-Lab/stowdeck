@@ -212,31 +212,48 @@
             <!-- Sun in dark mode, moon in light mode: one click switches. Settings has System, Light and Dark. -->
             <Button x:Name="ThemeButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Margin="8,0,0,0" Padding="6,2"
                     FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Click="ThemeToggle_Click"/>
-            <TextBlock x:Name="StatusText" Style="{StaticResource MutedText}" HorizontalAlignment="Right" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis" Margin="12,0,0,0"/>
+            <Button x:Name="RefreshButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Margin="10,0,0,0" Padding="6,2"
+                    Content="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                    ToolTip="Refresh (F5)" AutomationProperties.Name="Refresh" Click="Refresh_Click"/>
+            <!-- What's running and what needs you (just the most urgent one in a narrow window). -->
+            <DockPanel x:Name="Counts" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0" Background="Transparent">
+                <TextBlock x:Name="CountNeedsYou" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource StatusWaiting}" Margin="0" Visibility="Collapsed"/>
+                <TextBlock x:Name="CountWorking" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource StatusWorking}" Margin="0,0,14,0" Visibility="Collapsed"/>
+                <TextBlock x:Name="CountText" Style="{StaticResource MutedText}" Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
         </DockPanel>
 
-        <!-- ============================== SEARCH (Current and Recent) ============================== -->
-        <DockPanel x:Name="SearchBar" Grid.Row="1" Margin="0,0,0,8" LastChildFill="False">
-            <Grid DockPanel.Dock="Left" Width="340">
-                <TextBox x:Name="SearchBox" Padding="24,3,26,3" TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown"
-                         AutomationProperties.Name="Search sessions"
-                         ToolTip="Filter by name, folder, git branch and snapshot notes. Every word must match. Ctrl+F to come back here, Esc to clear, Down to go to the results."/>
+        <!-- ============================== SEARCH (Current, Recent and Snapshots) ============================== -->
+        <Grid x:Name="SearchBar" Grid.Row="1" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="130" MaxWidth="340"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="0.001*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Grid>
+                <TextBox x:Name="SearchBox" Padding="14,3,12,3" TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown"
+                         AutomationProperties.Name="Search"
+                         ToolTip="Filter by name, folder, group, git branch and notes. Every word must match. Ctrl+F to come back here, Esc to clear, Down to go to the results."/>
                 <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource Faint}"
                            Margin="9,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
                 <TextBlock x:Name="SearchPlaceholder" Text="Search sessions (Ctrl+F)" Foreground="{DynamicResource Faint}"
-                           Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                           Margin="31,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
                 <Button x:Name="SearchClearButton" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" VerticalAlignment="Center"
                         Margin="0,0,2,0" Padding="6,2" Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"
                         Visibility="Collapsed" Click="ClearSearch_Click" ToolTip="Clear the search (Esc)" AutomationProperties.Name="Clear search"/>
             </Grid>
-            <CheckBox x:Name="SearchConversationsBox" Content="Search conversations" Margin="14,0,0,0"
+            <CheckBox x:Name="SearchConversationsBox" Grid.Column="1" Content="Search conversations" Margin="14,0,0,0"
                       Checked="SearchConversations_Changed" Unchecked="SearchConversations_Changed"
                       ToolTip="Also search inside each Claude Code session's conversation: what you typed and Claude's replies (not tool output). The transcripts are only read, never changed."/>
-            <Button x:Name="FoldAllButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" FontSize="12" Content="Fold all groups" Click="FoldAll_Click" Visibility="Collapsed"/>
-            <TextBlock x:Name="SearchingText" Text="Searching…" Style="{StaticResource MutedText}" Margin="12,0,0,0"
-                       VerticalAlignment="Center" Visibility="Collapsed"/>
-        </DockPanel>
+            <Grid Grid.Column="2" Margin="14,0,0,0">
+                <TextBlock x:Name="SearchingText" Text="Searching…" Style="{StaticResource MutedText}" VerticalAlignment="Center" Visibility="Collapsed"/>
+                <TextBlock x:Name="MatchText" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+            </Grid>
+            <TextBlock x:Name="RecentSelectionText" Grid.Column="4" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="8,0,4,0" Visibility="Collapsed"/>
+            <Button x:Name="FoldAllButton" Grid.Column="4" Style="{StaticResource LinkButton}" FontSize="12" Content="Fold all groups" Click="FoldAll_Click" Visibility="Collapsed"/>
+        </Grid>
 
         <!-- ============================== CURRENT ============================== -->
         <Grid x:Name="PanelCurrent" Grid.Row="2">
@@ -267,7 +284,7 @@
             </Grid.RowDefinitions>
             <DockPanel Margin="0,0,0,6">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                    <TextBlock Text="Window:" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="2,0,6,0"/>
+                    <TextBlock Text="Active in the last:" Style="{StaticResource MutedText}" Visibility="{Binding ContextVisibility, Source={StaticResource Columns}}" VerticalAlignment="Center" Margin="2,0,6,0"/>
                     <RadioButton x:Name="Win24h" Style="{StaticResource SmallTabButton}" Content="24 hours" IsChecked="True" Checked="Window_Checked" GroupName="win"/>
                     <RadioButton x:Name="Win3d" Style="{StaticResource SmallTabButton}" Content="3 days" Checked="Window_Checked" GroupName="win"/>
                     <RadioButton x:Name="Win7d" Style="{StaticResource SmallTabButton}" Content="7 days" Checked="Window_Checked" GroupName="win"/>
@@ -282,7 +299,7 @@
                      ItemContainerStyle="{StaticResource OpenableItem}" ItemTemplate="{StaticResource SessionRowTemplate}"
                      PreviewKeyDown="SessionList_PreviewKeyDown"/>
             <TextBlock x:Name="RecentEmpty" Grid.Row="1" Style="{StaticResource MutedText}" HorizontalAlignment="Center"
-                       VerticalAlignment="Center" Visibility="Collapsed" Text="No sessions in this window."/>
+                       VerticalAlignment="Center" Visibility="Collapsed" Text="No sessions were active in that time."/>
             <StackPanel x:Name="RecentNoMatch" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
                 <TextBlock Text="No sessions match" Style="{StaticResource MutedText}" HorizontalAlignment="Center"/>
                 <Button Content="Clear" Click="ClearSearch_Click" Margin="0,8,0,0" HorizontalAlignment="Center"
@@ -397,49 +414,42 @@
                        Text="No other terminal sessions are open.&#x0a;Claude Code sessions are on the Current tab."/>
         </Grid>
 
-        <!-- ============================== BOTTOM BARS ============================== -->
-        <Grid x:Name="BarCurrent" Grid.Row="3" Margin="0,10,0,0">
+        <!-- What just happened, over the bottom of the list (so nothing moves). It goes by itself, or with a click. -->
+        <Border x:Name="Notice" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24,0,24,14" Padding="14,8" CornerRadius="5"
+                Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Faint}" BorderThickness="1" Visibility="Collapsed" MouseLeftButtonUp="Notice_Click">
+            <TextBlock x:Name="NoticeText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        </Border>
+
+        <!-- ============================== BOTTOM BAR: the same on every tab ============================== -->
+        <Grid Grid.Row="3" Margin="0,10,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <!-- One line that trims as a whole, so it can never overlap the buttons. The app version and the
                  .NET runtime are separate runs with their own colour and tooltip. -->
-            <TextBlock Style="{StaticResource MutedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0">
-                <Run Text="Auto-refreshes every 10 s"/><Run x:Name="VersionRun" FontSize="11" Foreground="{DynamicResource Faint}"/><Run
-                     x:Name="RuntimeRun" FontSize="11" Foreground="{DynamicResource Faint}"/>
-            </TextBlock>
+            <TextBlock x:Name="VersionText" Style="{StaticResource MutedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"><Run
+                     x:Name="VersionRun" FontSize="11" Foreground="{DynamicResource Faint}"/><Run
+                     x:Name="RuntimeRun" FontSize="11" Foreground="{DynamicResource Faint}"/></TextBlock>
             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                <Button Content="New session…" Click="NewSession_Click" ToolTip="Start a new Claude Code session in a project folder"/>
-                <Button Content="Refresh" Click="RefreshCurrent_Click"/>
-                <Button x:Name="NewGroupButton" Content="New group…" Click="NewGroup_Click" ToolTip="Keep sessions together under a name and a colour. Selected rows start ticked."/>
-                <Button x:Name="SaveCurrentButton" Style="{StaticResource PrimaryButton}" Content="Save these as snapshot…" Click="SaveCurrent_Click"/>
+                <Button x:Name="NewSessionButton" Content="New session…" Click="NewSession_Click" ToolTip="Start a new Claude Code session in a project folder"/>
+                <StackPanel x:Name="BarCurrent" Orientation="Horizontal">
+                    <Button x:Name="NewGroupButton" Content="New group…" Click="NewGroup_Click" ToolTip="Keep sessions together under a name and a colour. Selected rows start ticked."/>
+                    <Button x:Name="SaveCurrentButton" Style="{StaticResource PrimaryButton}" Content="Save snapshot…" Click="SaveCurrent_Click"/>
+                </StackPanel>
+                <StackPanel x:Name="BarRecent" Orientation="Horizontal" Visibility="Collapsed">
+                    <Button x:Name="SaveRecentButton" Content="Save snapshot…" Click="SaveRecent_Click" ToolTipService.ShowOnDisabled="True"/>
+                    <Button x:Name="OpenSelectedButton" Style="{StaticResource PrimaryButton}" Content="Open selected" Click="OpenSelected_Click" ToolTipService.ShowOnDisabled="True"/>
+                </StackPanel>
+                <StackPanel x:Name="BarSnapshots" Orientation="Horizontal" Visibility="Collapsed">
+                    <Button Content="Open folder" Click="OpenSnapshotFolder_Click" ToolTip="Show the snapshot files in File Explorer"/>
+                    <Button Content="Save snapshot…" Click="SaveSnapshot_Click"/>
+                    <Button x:Name="OpenSnapshotButton" Style="{StaticResource PrimaryButton}" Content="Open" Click="OpenSnapshot_Click"/>
+                </StackPanel>
+                <StackPanel x:Name="BarTerminals" Orientation="Horizontal" Visibility="Collapsed">
+                    <Button x:Name="SaveTerminalsButton" Style="{StaticResource PrimaryButton}" Content="Save snapshot…" Click="SaveTerminals_Click"/>
+                </StackPanel>
             </StackPanel>
         </Grid>
-        <DockPanel x:Name="BarRecent" Grid.Row="3" Margin="0,10,0,0" Visibility="Collapsed">
-            <TextBlock x:Name="RecentSelectionText" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="New session…" Click="NewSession_Click" ToolTip="Start a new Claude Code session in a project folder"/>
-                <Button Content="Refresh" Click="RefreshRecent_Click"/>
-                <Button x:Name="SaveRecentButton" Content="Save selected as snapshot…" Click="SaveRecent_Click"/>
-                <Button x:Name="ReopenButton" Style="{StaticResource PrimaryButton}" Content="Reopen selected" Click="Reopen_Click"/>
-            </StackPanel>
-        </DockPanel>
-        <DockPanel x:Name="BarSnapshots" Grid.Row="3" Margin="0,10,0,0" Visibility="Collapsed">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="Open folder" Click="OpenSnapshotFolder_Click" ToolTip="Show the snapshot files in File Explorer"/>
-                <Button Content="New session…" Click="NewSession_Click" ToolTip="Start a new Claude Code session in a project folder"/>
-                <Button Content="Save snapshot…" Click="SaveSnapshot_Click"/>
-                <Button x:Name="RestoreButton" Style="{StaticResource PrimaryButton}" Content="Open" Click="RestoreSnapshot_Click"/>
-            </StackPanel>
-        </DockPanel>
-        <DockPanel x:Name="BarTerminals" Grid.Row="3" Margin="0,10,0,0" Visibility="Collapsed">
-            <TextBlock x:Name="TerminalSelectionText" Style="{StaticResource MutedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="Refresh" Click="RefreshTerminals_Click"/>
-                <Button x:Name="SaveTerminalsButton" Style="{StaticResource PrimaryButton}" Content="Save snapshot…" Click="SaveTerminals_Click"
-                        ToolTip="Save a snapshot: the ticked terminals, plus your running Claude Code sessions"/>
-            </StackPanel>
-        </DockPanel>
     </Grid>
 </Window>

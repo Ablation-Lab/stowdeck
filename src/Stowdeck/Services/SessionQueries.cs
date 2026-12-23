@@ -51,7 +51,7 @@ public static class SessionQueries
             var label = e.ProjectDir ?? $"PID {e.Running.Pid}";
             if (e.ProjectDir == null) { skipped.Add($"{label}: folder unknown"); continue; }
             if (!e.Confident) { skipped.Add($"{label}: {(e.Running.State == RunState.Starting ? "still starting" : "unmatched")} (PID {e.Running.Pid})"); continue; }
-            var id = e.Info != null ? e.Running.SessionId : null; // no transcript yet => restore as a fresh session
+            var id = e.Info != null ? e.Running.SessionId : null; // no transcript yet => it opens as a fresh session
             if (id != null && !seen.Add(id)) continue;
             snap.Sessions.Add(new SnapshotSession
             {

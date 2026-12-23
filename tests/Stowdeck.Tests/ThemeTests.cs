@@ -157,10 +157,10 @@ public sealed class ThemeTests
         var rows = new[] { "Bg", "Panel", "Raised", "Hover", "Selected" };
         var pairs = new List<(string Fore, string Back)>();
         foreach (var fore in new[] { "Text", "Muted", "Faint" }) pairs.AddRange(rows.Select(b => (fore, b)));
-        foreach (var fore in new[] { "Note", "Warn" }) pairs.AddRange(new[] { "Bg", "Panel", "Hover", "Selected" }.Select(b => (fore, b)));
-        foreach (var status in new[] { "StatusWorking", "StatusWaiting", "StatusIdle", "StatusOther", "StatusUnmatched" })
+        foreach (var fore in new[] { "Note", "Warn", "StatusWorking", "StatusWaiting" }) pairs.AddRange(new[] { "Bg", "Panel", "Hover", "Selected" }.Select(b => (fore, b)));
+        foreach (var status in new[] { "StatusWorking", "StatusWaiting", "StatusIdle", "StatusOther" })
             pairs.AddRange(new[] { "Panel", "Hover", "Selected" }.Select(b => (status, b)));
-        pairs.AddRange(new[] { "Accent", "Warn", "Note", "Good" }.Select(fill => ("AccentText", fill))); // badges, primary button
+        pairs.AddRange(new[] { "Accent" }.Select(fill => ("AccentText", fill))); // primary button, ticks
         pairs.Add(("SearchHitText", "SearchHit"));
 
         var low = pairs.Select(x => (x.Fore, x.Back, Ratio: Contrast(p[x.Fore], p[x.Back]))).Where(x => x.Ratio < 4.5)

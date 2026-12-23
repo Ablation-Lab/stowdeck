@@ -14,9 +14,9 @@
     <StartupObject>Stowdeck.Program</StartupObject>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <!-- The one place the version is set. Bump on each change: patch = fixes, minor = features, major = breaking. -->
-    <Version>2.2.0</Version>
+    <Version>2.3.0</Version>
     <Product>Stowdeck</Product>
-    <Description>See, save and reopen Claude Code sessions.</Description>
+    <Description>See, group, save and open Claude Code sessions.</Description>
     <!-- Reading another process's working directory relies on 64-bit PEB offsets. -->
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
