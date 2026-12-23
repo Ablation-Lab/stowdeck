@@ -53,7 +53,7 @@ public partial class App : Application
     /// </summary>
     private static void TakeOverFromOldName()
     {
-        if (Environment.GetEnvironmentVariable(Services.RenameMigration.SkipVariable) == "1") return;
+        if (Environment.GetEnvironmentVariable(Services.RenameMigration.SkipVariable) == "1" || Services.AppPaths.CustomDataDir != null) return;
         try
         {
             foreach (var change in new Services.WindowsIntegration().TakeOverFromOldName(Services.WindowsIntegration.ExePath))
@@ -177,9 +177,17 @@ public partial class App : Application
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         Log(e.Exception);
-        MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message + "\n\nDetails were written to error.log in " + DataDir,
-            "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Warning);
         e.Handled = true;
+        var detail = e.Exception.Message + "\n\nDetails were written to error.log in " + DataDir;
+        try
+        {
+            if (MainWindow is { IsVisible: true } w) { MessageWindow.Ask(w, Message.Note("Something went wrong", detail)); return; }
+        }
+        catch (Exception ex)
+        {
+            Log(ex); // the fault may be in the styles the box needs: fall back to Windows' own
+        }
+        MessageBox.Show("Something went wrong:\n\n" + detail, "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     public static void Log(Exception ex)

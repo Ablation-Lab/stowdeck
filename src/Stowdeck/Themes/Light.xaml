@@ -12,15 +12,19 @@
     <SolidColorBrush x:Key="Muted" Color="#50565F"/>           <!-- secondary text -->
     <SolidColorBrush x:Key="Faint" Color="#5E646D"/>           <!-- tertiary text: IDs, the footer, hints -->
     <SolidColorBrush x:Key="Accent" Color="#B4532E"/>          <!-- primary button, focus rings, ticks -->
-    <SolidColorBrush x:Key="AccentText" Color="#FFFFFF"/>      <!-- text on Accent, Warn, Note and Good fills -->
+    <SolidColorBrush x:Key="AccentText" Color="#FFFFFF"/>      <!-- text on the primary button and ticks -->
     <SolidColorBrush x:Key="Warn" Color="#B3261E"/>            <!-- errors, "folder missing", out-of-date footer -->
-    <SolidColorBrush x:Key="Note" Color="#7A5C12"/>            <!-- notes, the git badge -->
-    <SolidColorBrush x:Key="Good" Color="#2E7D32"/>            <!-- "running" badge -->
+    <SolidColorBrush x:Key="Note" Color="#7A5C12"/>            <!-- notes, clean-up warnings -->
     <SolidColorBrush x:Key="SearchHit" Color="#FFD27A"/>       <!-- search highlight -->
     <SolidColorBrush x:Key="SearchHitText" Color="#1E2125"/>   <!-- text on the search highlight -->
     <SolidColorBrush x:Key="StatusWorking" Color="#8A5A00"/>   <!-- Current tab: working -->
-    <SolidColorBrush x:Key="StatusWaiting" Color="#1F5FAD"/>   <!-- needs input; agents on Terminals -->
-    <SolidColorBrush x:Key="StatusIdle" Color="#276B2B"/>      <!-- idle -->
-    <SolidColorBrush x:Key="StatusOther" Color="#5A6069"/>     <!-- other states -->
-    <SolidColorBrush x:Key="StatusUnmatched" Color="#B3261E"/> <!-- unmatched -->
+    <SolidColorBrush x:Key="StatusWaiting" Color="#1F5FAD"/>   <!-- needs you -->
+    <SolidColorBrush x:Key="StatusIdle" Color="#5A6069"/>      <!-- idle: a hollow ring -->
+    <SolidColorBrush x:Key="StatusOther" Color="#5A6069"/>     <!-- closed and other states -->
+    <SolidColorBrush x:Key="GroupTeal" Color="#2F8F85"/>     <!-- group colour -->
+    <SolidColorBrush x:Key="GroupViolet" Color="#7C5FC4"/>   <!-- group colour -->
+    <SolidColorBrush x:Key="GroupPink" Color="#B4568A"/>     <!-- group colour -->
+    <SolidColorBrush x:Key="GroupOlive" Color="#737C2E"/>    <!-- group colour -->
+    <SolidColorBrush x:Key="GroupBronze" Color="#94683A"/>   <!-- group colour -->
+    <SolidColorBrush x:Key="GroupSlate" Color="#6B7687"/>    <!-- group colour -->
 </ResourceDictionary>

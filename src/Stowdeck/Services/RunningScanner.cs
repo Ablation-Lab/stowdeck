@@ -187,9 +187,7 @@ public sealed class RunningScanner
     private static Dictionary<int, string> SnapshotHostProcesses()
     {
         var map = new Dictionary<int, string>();
-        Process[] all;
-        try { all = Process.GetProcesses(); }
-        catch { return map; }
+        var all = Process.GetProcesses(); // if this fails the scan fails: "nothing is running" would be a wrong answer to act on
         foreach (var pr in all)
         {
             using (pr)

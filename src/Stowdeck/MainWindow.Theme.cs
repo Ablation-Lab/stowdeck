@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using Stowdeck.Services;
+using Stowdeck.ViewModels;
 
 namespace Stowdeck;
 
@@ -20,8 +21,7 @@ public partial class MainWindow
     {
         ShowThemeButton();
         // Status dots and words are bound to brushes, not resources: ask the rows to read them again.
-        foreach (var r in _currentRows) r.RefreshTheme();
-        foreach (var r in _terminalRows) r.RefreshTheme();
+        foreach (var r in _currentItems.OfType<SessionRow>()) r.RefreshTheme();
     }
 
     /// <summary>Sun in dark mode, moon in light mode; the tooltip says what a click switches to.</summary>

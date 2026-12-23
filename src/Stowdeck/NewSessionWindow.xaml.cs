@@ -8,7 +8,10 @@ namespace Stowdeck;
 /// <summary>Picks a project folder (folder picker or a recent one) and an optional name for a new session.</summary>
 public partial class NewSessionWindow : Window
 {
-    public sealed record FolderChoice(string Path, string Name);
+    public sealed record FolderChoice(string Path, string Name)
+    {
+        public override string ToString() => $"{Name}, {Path}"; // what a screen reader says for it
+    }
 
     /// <summary>The chosen folder (full path) once Start was clicked.</summary>
     public string? Folder { get; private set; }

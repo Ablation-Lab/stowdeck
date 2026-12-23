@@ -56,7 +56,7 @@ public sealed class LaunchGuardTests : IDisposable
     [Fact]
     public void RefusesShellExecuteRelativePathsAndBareWt()
     {
-        using var _ = LaunchGuard.UserAction(LaunchGuard.Reopen);
+        using var _ = LaunchGuard.UserAction(LaunchGuard.OpenSelected);
         Assert.Null(LaunchGuard.Check(new ProcessStartInfo(@"C:\Windows\explorer.exe", "C:\\")));
         Assert.Contains("shell", LaunchGuard.Check(new ProcessStartInfo("ms-settings:") { UseShellExecute = true }));
         Assert.Contains("full path", LaunchGuard.Check(new ProcessStartInfo("wt.exe", "new-tab x")));
@@ -68,15 +68,15 @@ public sealed class LaunchGuardTests : IDisposable
     [Fact]
     public async Task ScopesFlowIntoTasksEndWhenDisposedAndBackgroundClearsThem()
     {
-        using (LaunchGuard.UserAction(LaunchGuard.Restore))
+        using (LaunchGuard.UserAction(LaunchGuard.OpenSnapshot))
         {
-            Assert.Equal(LaunchGuard.Restore, await Task.Run(() => LaunchGuard.CurrentAction));
+            Assert.Equal(LaunchGuard.OpenSnapshot, await Task.Run(() => LaunchGuard.CurrentAction));
             using (LaunchGuard.Background())
             {
                 Assert.Null(LaunchGuard.CurrentAction);
                 Assert.Null(await Task.Run(() => LaunchGuard.CurrentAction));
             }
-            Assert.Equal(LaunchGuard.Restore, LaunchGuard.CurrentAction);
+            Assert.Equal(LaunchGuard.OpenSnapshot, LaunchGuard.CurrentAction);
         }
         Assert.Null(LaunchGuard.CurrentAction);
         Assert.Throws<ArgumentException>(() => LaunchGuard.UserAction("Auto-refresh"));

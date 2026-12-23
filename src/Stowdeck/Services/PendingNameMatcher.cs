@@ -12,26 +12,15 @@ public static class PendingNameMatcher
 {
     public static string? Find(string folder, DateTimeOffset since, IEnumerable<RunningSession> running, Func<string, bool> alreadyNamed)
     {
-        var target = Normalise(folder);
+        var target = FolderPath.Normalise(folder);
         if (target == null) return null;
         return running
             .Where(r => SessionStore.IsValidSessionId(r.SessionId)
                         && r.StartedAt is { } started && started >= since
-                        && string.Equals(Normalise(r.Cwd), target, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(FolderPath.Normalise(r.Cwd), target, StringComparison.OrdinalIgnoreCase)
                         && !alreadyNamed(r.SessionId!))
             .OrderBy(r => r.StartedAt)
             .Select(r => r.SessionId)
             .FirstOrDefault();
-    }
-
-    private static string? Normalise(string? dir)
-    {
-        if (string.IsNullOrWhiteSpace(dir)) return null;
-        try
-        {
-            var full = Path.GetFullPath(dir.Trim());
-            return full.Length > 3 ? full.TrimEnd('\\', '/') : full;
-        }
-        catch { return null; }
     }
 }

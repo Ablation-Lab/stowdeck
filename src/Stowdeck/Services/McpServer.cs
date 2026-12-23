@@ -12,8 +12,8 @@ namespace Stowdeck.Services;
 /// message per line on stdin/stdout). Claude Desktop or Claude Code starts it as a child process; it opens no network
 /// port and talks to nothing else.
 ///
-/// Its tools reuse the command line's own queries and output, always without messages: results give titles, names,
-/// folders, times, statuses and session IDs, never what was said in a conversation. Everything is read-only except
+/// Its tools reuse the command line's own queries and output, always without messages: results give titles, names, groups,
+/// folders, models, times, statuses and session IDs, never what was said in a conversation. Everything is read-only except
 /// save_snapshot (one file in the snapshots folder) and the two open tools, which start the app or resume a session
 /// through the same <see cref="LaunchGuard"/> and <see cref="Launcher"/> path as the app's Open button. The client
 /// asks the user before calling a tool that isn't marked read-only.
@@ -145,7 +145,7 @@ public static class McpServer
                 return ("That session is already running. A second window on the same conversation can mix up its history, so it wasn't opened; switch to its existing window instead.", false);
 
             var nickname = new NicknameStore().Get(sessionId);
-            var item = new LaunchItem(folder, sessionId, Fmt.FolderName(folder), nickname);
+            var item = new LaunchItem(folder, sessionId, Fmt.FolderName(folder), nickname, Group: LaunchGroup.From(GroupRules.GroupOf(new GroupStore().Current, sessionId)));
             var mode = AppSettings.Load().OpenIn;
             LaunchResult result;
             using (LaunchGuard.UserAction(LaunchGuard.McpOpenSession))
@@ -253,8 +253,8 @@ public static class McpServer
                 ["serverInfo"] = new JsonObject { ["name"] = "stowdeck", ["version"] = BuildInfo.Current.Version },
                 ["instructions"] = "Stowdeck lists the user's Claude Code sessions on this Windows PC (running and recent), lists saved " +
                                    "snapshots, saves a snapshot of the running sessions, and opens the Stowdeck app or resumes a session " +
-                                   "in a new window. Results contain titles, names, folders, times, statuses and session IDs only, never " +
-                                   "conversation text. Restoring a whole snapshot and anything about other terminals is done in the app.",
+                                   "in a new window. Results contain titles, names, groups, folders, models, times, statuses and session IDs only, never " +
+                                   "conversation text. Opening a whole snapshot or group, and anything about other terminals, is done in the app.",
             };
         }
 
@@ -263,13 +263,13 @@ public static class McpServer
         internal static JsonArray Tools() => new()
         {
             Tool("list_running_sessions", "List running sessions",
-                "List the Claude Code sessions running right now: status, folder, how long ago they were active, title or name, session ID and PID. " +
+                "List the Claude Code sessions running right now: status, folder, how long ago they were active, title or name, model and effort level, group, session ID and PID. " +
                 "Statuses: working (busy), needs input (waiting for the user, e.g. a permission prompt), idle, shell (running a background " +
                 "shell command, such as a dev server), starting (just launched), unmatched (not in Claude Code's session registry). " +
                 HiddenTempText,
                 new JsonObject { ["include_temp"] = IncludeTempProperty() }, readOnly: true),
             Tool("list_recent_sessions", "List recent sessions",
-                "List Claude Code sessions active in the last N days (default 1), newest first, with folder, time, title or name, session ID and whether each is running. " +
+                "List Claude Code sessions active in the last N days (default 1), newest first, with folder, time, title or name, model and effort level, group, session ID and whether each is running. " +
                 HiddenTempText,
                 new JsonObject
                 {
@@ -285,10 +285,10 @@ public static class McpServer
                 new JsonObject
                 {
                     ["note"] = new JsonObject { ["type"] = "string", ["maxLength"] = MaxNoteChars, ["description"] = "Optional note, worded as the user said it." },
-                    ["name"] = new JsonObject { ["type"] = "string", ["maxLength"] = 80, ["description"] = "Optional snapshot name (default: \"Snapshot\" and the date and time)." },
+                    ["name"] = new JsonObject { ["type"] = "string", ["maxLength"] = 80, ["description"] = "Optional snapshot name (default: the names of the groups in it, or \"Snapshot\" and the date and time)." },
                 }, readOnly: false),
             Tool("open_app", "Open Stowdeck",
-                "Open the Stowdeck window on this PC (an open window comes to the front). Restoring snapshots and reopening several sessions is done there.",
+                "Open the Stowdeck window on this PC (an open window comes to the front). Opening snapshots, groups or several sessions is done there.",
                 new JsonObject(), readOnly: false),
             Tool("open_session", "Open a session",
                 "Resume one Claude Code session in a new PowerShell window or Windows Terminal tab (per Stowdeck's settings), in the folder Claude Code recorded for it. Refused if it's already running. Get the session ID from list_recent_sessions.",

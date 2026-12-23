@@ -10,6 +10,8 @@ namespace Stowdeck;
 public partial class SaveSnapshotWindow : Window
 {
     private readonly List<SaveCandidate> _candidates;
+    private readonly DateTimeOffset _now = DateTimeOffset.Now;
+    private string _suggested;
 
     public Snapshot? Result { get; private set; }
 
@@ -19,7 +21,7 @@ public partial class SaveSnapshotWindow : Window
         _candidates = candidates;
         foreach (var c in _candidates) c.PropertyChanged += Candidate_PropertyChanged;
         List.ItemsSource = _candidates;
-        NameBox.Text = SessionQueries.DefaultSnapshotName(DateTimeOffset.Now);
+        NameBox.Text = _suggested = Suggest();
         Loaded += (_, _) => { NameBox.Focus(); NameBox.SelectAll(); };
         UpdateCount();
     }
@@ -40,7 +42,12 @@ public partial class SaveSnapshotWindow : Window
         int n = _candidates.Count(c => c.IsChecked);
         CountText.Text = $"{n} of {_candidates.Count} selected";
         SaveButton.IsEnabled = n > 0;
+        if (NameBox.Text != _suggested) return; // you've typed your own
+        NameBox.Text = _suggested = Suggest();
     }
+
+    /// <summary>Named after the groups of what's ticked, or the date.</summary>
+    private string Suggest() => SessionQueries.SuggestedSnapshotName(_candidates.Where(c => c.IsChecked).Select(c => c.Group).ToList(), _now);
 
     private void SnapshotNoteBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) =>
         SnapshotNotePlaceholder.Visibility = SnapshotNoteBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -67,8 +74,11 @@ public partial class SaveSnapshotWindow : Window
             Terminals = picked.Any(c => c.Terminal != null)
                 ? picked.Where(c => c.Terminal != null).Select(c =>
                 {
-                    c.Terminal!.Note = string.IsNullOrWhiteSpace(c.Note) ? null : c.Note.Trim();
-                    return c.Terminal;
+                    // A copy: the original may belong to a group, which keeps it without this snapshot's note.
+                    var t = System.Text.Json.JsonSerializer.Deserialize<SnapshotTerminal>(System.Text.Json.JsonSerializer.Serialize(c.Terminal, SnapshotStore.JsonOptions), SnapshotStore.JsonOptions)!;
+                    t.Note = string.IsNullOrWhiteSpace(c.Note) ? null : c.Note.Trim();
+                    t.Group = c.Group;
+                    return t;
                 }).ToList()
                 : null,
             Sessions = picked.Where(c => c.Terminal == null).Select(c => new SnapshotSession
@@ -79,6 +89,7 @@ public partial class SaveSnapshotWindow : Window
                 Title = c.Title,
                 Summary = c.Summary,
                 LastActive = c.LastActive,
+                Group = c.Group,
                 Note = string.IsNullOrWhiteSpace(c.Note) ? null : c.Note.Trim(),
             }).ToList(),
         };

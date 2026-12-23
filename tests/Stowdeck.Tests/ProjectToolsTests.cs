@@ -172,7 +172,7 @@ public sealed class ProjectToolsTests : IDisposable
         Assert.Equal(2, s.Ahead);
         Assert.Equal(1, s.Behind);
         Assert.Equal(new[] { "src/app.cs", "README.md", "docs/new name.md", "merge.txt", "notes/todo.txt" }, s.Paths);
-        Assert.Equal("uncommitted changes", s.BadgeText);
+        Assert.Equal("± uncommitted, unpushed", s.BadgeText);
         var text = s.Describe();
         Assert.Contains("Uncommitted: 2 staged, 1 modified, 1 untracked, 1 with conflicts", text);
         Assert.Contains("docs/new name.md", text);
@@ -186,7 +186,7 @@ public sealed class ProjectToolsTests : IDisposable
     {
         var s = GitState.Parse(Z("# branch.oid abc", "# branch.head main", "# branch.upstream origin/main", "# branch.ab +1 -0"), true, Now);
         Assert.True(s.HasWork);
-        Assert.Equal("unpushed commits", s.BadgeText);
+        Assert.Equal("± unpushed", s.BadgeText);
         Assert.StartsWith("Unpushed: 1 commit ahead of origin/main", s.Describe());
     }
 
@@ -286,22 +286,10 @@ public sealed class ProjectToolsTests : IDisposable
         Assert.Equal(System.Windows.Visibility.Collapsed, badge.Visibility);
         badge.State = GitState.Parse(Z("# branch.oid a", "# branch.head main", "? x.txt"), false, Now);
         Assert.Equal(System.Windows.Visibility.Visible, badge.Visibility);
-        Assert.Equal("uncommitted changes", badge.Text);
+        Assert.Equal("± uncommitted", badge.Text);
         Assert.Contains("x.txt", badge.Tooltip);
         badge.State = GitState.Parse(Z("# branch.oid a", "# branch.head main"), false, Now);
         Assert.Equal(System.Windows.Visibility.Collapsed, badge.Visibility);
-    }
-
-    [Fact]
-    public void ToolsNeedAnExistingProjectFolder()
-    {
-        var ok = new SnapshotSessionRow { Session = new Models.SnapshotSession { ProjectDir = @"C:\Projects\demo" } };
-        Assert.True(ok.CanUseTools);
-        var missing = new SnapshotSessionRow { Session = new Models.SnapshotSession { ProjectDir = @"C:\Projects\demo" }, FolderMissing = true };
-        Assert.False(missing.CanUseTools);
-        Assert.Contains("missing", missing.ToolsTooltip);
-        var none = new SnapshotSessionRow { Session = new Models.SnapshotSession { ProjectDir = "" } };
-        Assert.False(none.CanUseTools);
     }
 
     // ------------------------------------------------------------------ how each item starts

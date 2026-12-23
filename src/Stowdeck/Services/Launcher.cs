@@ -9,13 +9,35 @@ namespace Stowdeck.Services;
 /// becomes the window/tab title and is kept there (Claude's own title updates are switched off for it).
 /// With <paramref name="Terminal"/> set it's a terminal session instead (no claude): the shell opens in the
 /// folder and runs that command, which the user has confirmed. With <paramref name="Npm"/> set it starts Remotion
-/// Studio or the dev server in the folder (npm.cmd run dev or npx.cmd remotion studio), from the Tools menu.
+/// Studio or the dev server in the folder (npm.cmd run dev or npx.cmd remotion studio), from the row's menu. With
+/// <paramref name="Group"/> set, its Windows Terminal tab goes in that group's window.
 /// </summary>
 public sealed record LaunchItem(string ProjectDir, string? SessionId, string Label, string? Title = null, TerminalCommand? Terminal = null,
-    NpmCommand? Npm = null)
+    NpmCommand? Npm = null, LaunchGroup? Group = null)
 {
     /// <summary>A Claude Code session (new or resumed), not a terminal or an npm launch (Remotion Studio, dev server).</summary>
     public bool IsClaude => Terminal == null && Npm == null;
+}
+
+/// <summary>
+/// What a launch knows about a group: its id and the key of its colour, both checked. Not its name, so the name can't
+/// reach a command line.
+/// </summary>
+public sealed record LaunchGroup
+{
+    public string Id { get; }
+    public string ColourKey { get; }
+
+    private LaunchGroup(string id, string colourKey) => (Id, ColourKey) = (id, colourKey);
+
+    /// <summary>Null (so no group) for an id that isn't exactly 8 characters from a-z and 0-9.</summary>
+    public static LaunchGroup? From(string? id, string? colourKey) =>
+        Models.SessionGroup.IsValidId(id) ? new LaunchGroup(id!, GroupColours.Resolve(colourKey)) : null;
+
+    public static LaunchGroup? From(Models.SessionGroup? group) => group == null ? null : From(group.Id, group.Colour);
+
+    /// <summary>The Windows Terminal window all of the group's tabs open in.</summary>
+    public string WindowName => "stowdeck-g-" + Id;
 }
 
 public sealed class LaunchResult
@@ -380,6 +402,7 @@ public static class Launcher
     /// expands %VAR% in -d, so a folder containing ';' or '%' is not passed via -d at all: the encoded
     /// script's Set-Location moves into it instead. The title never contains ';', '%' or quotes.
     /// With a nickname, the tab is titled with it and --suppressApplicationTitle keeps Claude from replacing it.
+    /// In a group, the tab has the group's colour: one of six fixed values, never text from a file.
     /// </summary>
     public static string BuildTabArgs(LaunchItem it, string claude, string? configDir = null)
     {
@@ -387,6 +410,7 @@ public static class Launcher
         var nickname = it.Terminal == null ? NicknameStore.Clean(it.Title) : null;
         var sb = new StringBuilder("new-tab --title ").Append(WinQuote(SafeTitle(nickname ?? it.Title ?? it.Label)));
         if (nickname != null) sb.Append(" --suppressApplicationTitle");
+        if (it.Group is { } g) sb.Append(" --tabColor ").Append(GroupColours.TabColour(g.ColourKey));
         if (it.ProjectDir.IndexOfAny(new[] { ';', '%' }) < 0) sb.Append(" -d ").Append(WinQuote(it.ProjectDir));
         sb.Append(' ').Append(WinQuote(PowerShellPath)).Append(" -NoLogo -NoExit -EncodedCommand ")
           .Append(Encode(BuildScript(it, claude, configDir)));
@@ -418,13 +442,26 @@ public static class Launcher
         return lines;
     }
 
+    /// <summary>
+    /// The wt command lines for a whole launch: one window per group, named after its id, so a later launch finds it again
+    /// while it's open; everything outside a group shares one new window, <paramref name="ungrouped"/>. Windows come in
+    /// the order their first tab does.
+    /// </summary>
+    public static List<(string Window, string CommandLine, List<LaunchItem> Items)> BuildWtWindows(
+        IReadOnlyList<LaunchItem> items, string claude, string ungrouped, string? configDir = null) =>
+        items.GroupBy(i => i.Group?.WindowName ?? ungrouped)
+            .SelectMany(w => BuildWtCommandLines(w.ToList(), claude, w.Key, configDir).Select(l => (w.Key, l.CommandLine, l.Items)))
+            .ToList();
+
     // ------------------------------------------------------------------ process start
+
+    /// <summary>Windows Terminal needs a moment to open its first window, and a new one, before it can be given more tabs.</summary>
+    internal static TimeSpan WindowPause { get; set; } = TimeSpan.FromMilliseconds(1500);
 
     private static void LaunchInWindowsTerminal(string wt, IReadOnlyList<LaunchItem> items, string claude, string? configDir,
         LaunchResult result)
     {
-        var window = "stowdeck-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        var lines = BuildWtCommandLines(items, claude, window, configDir);
+        var lines = BuildWtWindows(items, claude, "stowdeck-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), configDir);
         for (int i = 0; i < lines.Count; i++)
         {
             var psi = new ProcessStartInfo(wt, lines[i].CommandLine) { UseShellExecute = false };
@@ -433,7 +470,7 @@ public static class Launcher
             var labels = string.Join(", ", lines[i].Items.Select(x => x.Label));
             using (LaunchGuard.Start(psi, $"Windows Terminal: {lines[i].Items.Count} tab(s): {labels}")) { }
             result.OpenedItems.AddRange(lines[i].Items); // record each chunk as it succeeds
-            if (i < lines.Count - 1) Thread.Sleep(1500); // let the named window exist before adding more tabs
+            if (i < lines.Count - 1) Thread.Sleep(i == 0 || lines[i + 1].Window == lines[i].Window ? WindowPause : WindowPause / 3);
         }
     }
 

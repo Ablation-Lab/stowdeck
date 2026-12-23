@@ -10,8 +10,8 @@ using Stowdeck.ViewModels;
 namespace Stowdeck;
 
 /// <summary>
-/// The search box above the Current and Recent lists. It filters both lists as you type, by name, folder, git
-/// branch and snapshot notes (every word must match, case-insensitively), and with "Search conversations" also by
+/// The search box above the Current, Recent and Snapshots lists. It filters them as you type: sessions by name, folder,
+/// group, git branch and snapshot notes, and snapshots by what's in them (every word must match, case-insensitively), and with "Search conversations" also by
 /// the conversation text, which is indexed in the background. The search stays (through refreshes, tab changes
 /// and window changes) until you clear it.
 /// </summary>
@@ -34,8 +34,8 @@ public partial class MainWindow
     private void InitSearch()
     {
         // Rows stay in their collections (so the timed refresh keeps updating them in place); the lists' views
-        // hide the ones that don't match, and re-check a row whenever its IsSearchMatch changes.
-        LiveFilter(_currentRows);
+        // hide the ones the search or a folded group leaves out, and re-check a row whenever its IsListed changes.
+        LiveFilter(_currentItems);
         LiveFilter(_recentRows);
         _searchDelay.Tick += (_, _) =>
         {
@@ -48,12 +48,12 @@ public partial class MainWindow
     private static void LiveFilter(System.Collections.IEnumerable rows)
     {
         var view = (ListCollectionView)CollectionViewSource.GetDefaultView(rows);
-        view.Filter = o => o is not ISearchableRow { IsSearchMatch: false };
-        view.LiveFilteringProperties.Add(nameof(ISearchableRow.IsSearchMatch));
+        view.Filter = o => o switch { IListRow r => r.IsListed, SessionRow r => r.IsListed, _ => true };
+        view.LiveFilteringProperties.Add(nameof(IListRow.IsListed));
         view.IsLiveFiltering = true;
     }
 
-    private IEnumerable<ISearchableRow> SearchRows() => _currentRows.Cast<ISearchableRow>().Concat(_recentRows);
+    private IEnumerable<ISearchableRow> SearchRows() => _currentItems.OfType<ISearchableRow>().Concat(_recentRows);
 
     // ------------------------------------------------------------ typing, clearing, keys
 
@@ -67,7 +67,7 @@ public partial class MainWindow
         else _searchDelay.Start(); // otherwise wait for a pause in typing
     }
 
-    private void ApplyQuery()
+    internal void ApplyQuery()
     {
         var query = SearchQuery.Parse(SearchBox.Text);
         if (query.Equals(_query)) return;
@@ -88,14 +88,10 @@ public partial class MainWindow
         SearchBox.Focus();
     }
 
-    /// <summary>Ctrl+F: to the search box (from Snapshots or Terminals it goes to Recent first).</summary>
+    /// <summary>Ctrl+F: to the search box, on every tab that has one.</summary>
     private void FocusSearch()
     {
-        if (TabCurrent.IsChecked != true && TabRecent.IsChecked != true)
-        {
-            TabRecent.IsChecked = true;
-            UpdateLayout(); // the search bar was hidden: it can't take focus until it has been laid out
-        }
+        if (TabTerminals.IsChecked == true) return; // that tab has no search box
         SearchBox.Focus();
         SearchBox.SelectAll();
     }
@@ -124,7 +120,7 @@ public partial class MainWindow
     {
         _searchDelay.Stop();
         ApplyQuery(); // the results for what's typed now
-        var list = TabCurrent.IsChecked == true ? CurrentList : RecentList;
+        var list = TabCurrent.IsChecked == true ? CurrentList : TabSnapshots.IsChecked == true ? SnapshotList : RecentList;
         if (list.Items.Count == 0) return false; // Items is the filtered view: only matching rows
         list.SelectedIndex = 0;
         list.ScrollIntoView(list.Items[0]);
@@ -158,8 +154,19 @@ public partial class MainWindow
             if (hits != null) conversation = row.TranscriptPath != null && hits.TryGetValue(row.TranscriptPath, out var h) ? h : NoHits;
             row.ShowSearch(_query, SessionSearch.Match(_query, fields, conversation), conversations);
         }
+        // A group shows when anything in it matches (its rows are also found by the group's name); an empty one by its name.
+        var query = _query.IsEmpty ? null : _query;
+        foreach (var h in Headings.ToList())
+        {
+            var rows = _currentItems.OfType<SessionRow>().Where(r => r.GroupId == h.Id).ToList();
+            h.ShowSearch(query, query == null || rows.Any(r => r.IsSearchMatch) ||
+                                (rows.Count == 0 && SessionSearch.Match(query, new[] { new SearchField("Group", h.Name, true) }).IsMatch));
+        }
+        SearchSnapshots();
         UpdateSearchUi();
     }
+
+    private void UpdateSearchHint() => SearchPlaceholder.Text = TabSnapshots.IsChecked == true ? "Search snapshots (Ctrl+F)" : "Search sessions (Ctrl+F)";
 
     /// <summary>After the Current or Recent list was refreshed: new and changed rows get the search too.</summary>
     private void SearchAfterRefresh()
@@ -275,23 +282,23 @@ public partial class MainWindow
     private void UpdateSearchUi()
     {
         bool searching = !_query.IsEmpty && !_conversationSearching; // don't say "no match" while still looking
-        CurrentNoMatch.Visibility = searching && _currentRows.Count > 0 && !_currentRows.Any(r => r.IsSearchMatch)
+        CurrentNoMatch.Visibility = searching && _currentItems.Count > 0 && !_currentItems.Any(r => r.IsListed)
             ? Visibility.Visible : Visibility.Collapsed;
         RecentNoMatch.Visibility = searching && _recentRows.Count > 0 && !_recentRows.Any(r => r.IsSearchMatch)
             ? Visibility.Visible : Visibility.Collapsed;
         UpdateRecentSelection();
+        ShowGroupState();
         UpdateStatus();
     }
 
-    /// <summary>" · 3 of 40 match" on the Current and Recent tabs while searching.</summary>
+    /// <summary>"3 of 40 match", beside the search box.</summary>
     private string SearchStatus()
     {
-        if (_query.IsEmpty) return "";
-        IReadOnlyCollection<ISearchableRow>? rows = TabCurrent.IsChecked == true ? _currentRows
-            : TabRecent.IsChecked == true ? _recentRows : null;
-        if (rows == null || rows.Count == 0) return "";
-        int n = rows.Count(r => r.IsSearchMatch);
-        return $" · {n} of {rows.Count} match{(n == 1 ? "es" : "")}";
+        if (_query.IsEmpty || _conversationSearching) return "";
+        var (n, all) = TabSnapshots.IsChecked == true ? (SnapshotList.Items.Count, (SnapshotList.ItemsSource as System.Collections.ICollection)?.Count ?? 0)
+            : TabCurrent.IsChecked == true ? (_currentItems.OfType<SessionRow>().Count(r => r.IsSearchMatch), _currentItems.OfType<SessionRow>().Count())
+            : TabRecent.IsChecked == true ? (_recentRows.Count(r => r.IsSearchMatch), _recentRows.Count) : (0, 0);
+        return all == 0 ? "" : $"{n} of {all} match{(n == 1 ? "es" : "")}";
     }
 
     /// <summary>Ticked Recent rows the search hides (they're still reopened or saved with the others).</summary>

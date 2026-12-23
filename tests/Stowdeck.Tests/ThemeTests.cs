@@ -11,19 +11,16 @@ namespace Stowdeck.Tests;
 /// TargetType="Window" style silently doesn't apply to Window subclasses, which once left all windows white with
 /// near-invisible light text. Only one WPF Application can exist per process, so the windows are checked in one test.
 /// </summary>
+[Collection(UiThread.Collection)]
 public sealed class ThemeTests
 {
     [Fact]
-    public void AllWindowsFollowTheThemeLive()
+    public async Task AllWindowsFollowTheThemeLive()
     {
         var results = new List<string>();
-        Exception? error = null;
-        var t = new Thread(() =>
+        await UiThread.Run(() =>
         {
-            try
-            {
-                var app = new App();
-                app.InitializeComponent();
+                var app = Application.Current;
                 var windows = new Window[]
                 {
                     new MainWindow(),
@@ -32,6 +29,8 @@ public sealed class ThemeTests
                     new SaveSnapshotWindow(new List<SaveCandidate> { new() { ProjectDir = @"C:\x" } }),
                     new NewSessionWindow(new List<string> { @"C:\Projects\demo" }),
                     new HelpWindow(HelpContent.Terminals),
+                    new GroupWindow(null, new List<GroupCandidate>(), "teal", _ => null),
+                    new MessageWindow(Message.Note("Heading", "Body")),
                     new TerminalRunWindow(new[] { Services.TerminalCommands.Plan(new Models.SnapshotTerminal
                         { Kind = "terminal", Label = "t", ProjectDir = @"C:\x", CommandLine = "\"C:\\Tools\\x.exe\" a" }) }, 1, "Restore"),
                 };
@@ -87,17 +86,7 @@ public sealed class ThemeTests
                     if (template?.Triggers.OfType<Trigger>().Any(t => t.Property == UIElement.IsKeyboardFocusedProperty) == true)
                         results.Add($"{key}: has a sticky IsKeyboardFocused trigger");
                 }
-                app.Shutdown();
-            }
-            catch (Exception ex)
-            {
-                error = ex;
-            }
         });
-        t.SetApartmentState(ApartmentState.STA);
-        t.Start();
-        Assert.True(t.Join(TimeSpan.FromSeconds(60)), "window construction hung");
-        Assert.Null(error);
         Assert.Empty(results);
     }
 
@@ -168,15 +157,29 @@ public sealed class ThemeTests
         var rows = new[] { "Bg", "Panel", "Raised", "Hover", "Selected" };
         var pairs = new List<(string Fore, string Back)>();
         foreach (var fore in new[] { "Text", "Muted", "Faint" }) pairs.AddRange(rows.Select(b => (fore, b)));
-        foreach (var fore in new[] { "Note", "Warn" }) pairs.AddRange(new[] { "Bg", "Panel", "Hover", "Selected" }.Select(b => (fore, b)));
-        foreach (var status in new[] { "StatusWorking", "StatusWaiting", "StatusIdle", "StatusOther", "StatusUnmatched" })
+        foreach (var fore in new[] { "Note", "Warn", "StatusWorking", "StatusWaiting" }) pairs.AddRange(new[] { "Bg", "Panel", "Hover", "Selected" }.Select(b => (fore, b)));
+        foreach (var status in new[] { "StatusWorking", "StatusWaiting", "StatusIdle", "StatusOther" })
             pairs.AddRange(new[] { "Panel", "Hover", "Selected" }.Select(b => (status, b)));
-        pairs.AddRange(new[] { "Accent", "Warn", "Note", "Good" }.Select(fill => ("AccentText", fill))); // badges, primary button
+        pairs.AddRange(new[] { "Accent" }.Select(fill => ("AccentText", fill))); // primary button, ticks
         pairs.Add(("SearchHitText", "SearchHit"));
 
         var low = pairs.Select(x => (x.Fore, x.Back, Ratio: Contrast(p[x.Fore], p[x.Back]))).Where(x => x.Ratio < 4.5)
             .Select(x => $"{x.Fore} on {x.Back}: {x.Ratio:F2}").ToList();
         Assert.Empty(low);
+    }
+
+    /// <summary>Group colours can be told from every background they're drawn on (3:1), in lists, menus and the group box.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GroupColoursStandOutInBothThemes(bool dark)
+    {
+        var p = Palette(dark);
+        var low = GroupColours.Keys.Select(GroupColours.BrushKey).SelectMany(c => new[] { "Bg", "Panel", "Raised", "Hover", "Selected" }.Select(b => (c, b, r: Contrast(p[c], p[b]))))
+            .Where(x => x.r < 3).Select(x => $"{x.c} on {x.b}: {x.r:F2}").ToList();
+        Assert.Empty(low);
+        if (dark) // the tab colours for Windows Terminal are the dark theme's
+            Assert.All(GroupColours.Keys, k => Assert.Equal((Color)ColorConverter.ConvertFromString(GroupColours.TabColour(k)), p[GroupColours.BrushKey(k)]));
     }
 
     /// <summary>Focus rings, the focused text box border and the scrollbar thumb stand out (3:1, WCAG non-text contrast).</summary>

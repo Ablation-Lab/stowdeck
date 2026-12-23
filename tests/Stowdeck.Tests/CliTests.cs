@@ -90,7 +90,9 @@ public sealed class CliTests
         return Path.Combine(dir!.FullName, "src", "Stowdeck", "bin", config, "net10.0-windows", "win-x64", "Stowdeck.exe");
     }
 
-    private static (int Code, string Out, string Err) RunExe(params string[] args)
+    private static (int Code, string Out, string Err) RunExe(params string[] args) => RunExe(new Dictionary<string, string>(), args);
+
+    internal static (int Code, string Out, string Err) RunExe(IReadOnlyDictionary<string, string> environment, params string[] args)
     {
         var psi = new ProcessStartInfo(ExePath())
         {
@@ -103,6 +105,7 @@ public sealed class CliTests
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment[RenameMigration.SkipVariable] = "1"; // never move the real %APPDATA%\SessionKeeper
+        foreach (var (key, value) in environment) psi.Environment[key] = value;
         using var p = Process.Start(psi)!;
         var stdout = p.StandardOutput.ReadToEndAsync();
         var stderr = p.StandardError.ReadToEndAsync();

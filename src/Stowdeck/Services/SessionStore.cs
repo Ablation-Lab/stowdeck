@@ -32,11 +32,26 @@ public sealed class SessionStore
     /// <summary>Claude Code's folder-name encoding: every non-alphanumeric character becomes '-'.</summary>
     public static string EncodeProjectDir(string path) => Regex.Replace(path, "[^a-zA-Z0-9]", "-");
 
-    public static bool IsValidSessionId(string? id) =>
-        id != null && Guid.TryParseExact(id, "D", out _);
+    /// <summary>Exactly 36 characters: hex digits and dashes in a GUID's places. (Guid's own parser also takes spaces, line breaks and signs.)</summary>
+    public static bool IsValidSessionId(string? id)
+    {
+        if (id is not { Length: 36 }) return false;
+        for (int i = 0; i < id.Length; i++)
+            if (i is 8 or 13 or 18 or 23 ? id[i] != '-' : !char.IsAsciiHexDigit(id[i])) return false;
+        return true;
+    }
 
-    /// <summary>Finds the transcript for a session id, trying the folder implied by <paramref name="cwdHint"/> first.</summary>
-    public string? FindFile(string sessionId, string? cwdHint = null)
+    /// <summary>Where each session's file was last found, and which weren't found anywhere (and when that was looked at).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _found = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _notFound = new(StringComparer.OrdinalIgnoreCase);
+    internal static readonly TimeSpan LookAgainAfter = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Finds the transcript for a session id, trying the folder implied by <paramref name="cwdHint"/> first, then where it
+    /// was before, then every project folder. That last search is slow, so the timed refresh passes
+    /// <paramref name="settle"/>: a file that wasn't anywhere is then looked for again only once a minute.
+    /// </summary>
+    public string? FindFile(string sessionId, string? cwdHint = null, bool settle = false)
     {
         if (!IsValidSessionId(sessionId) || !Directory.Exists(ProjectsRoot)) return null;
         var name = sessionId + ".jsonl";
@@ -45,22 +60,31 @@ public sealed class SessionStore
             var guess = Path.Combine(ProjectsRoot, EncodeProjectDir(cwdHint), name);
             if (File.Exists(guess)) return guess;
         }
+        if (_found.TryGetValue(sessionId, out var before))
+        {
+            if (File.Exists(before)) return before;
+            _found.TryRemove(sessionId, out _);
+        }
+        if (settle && _notFound.TryGetValue(sessionId, out var at) && DateTime.UtcNow - at < LookAgainAfter) return null;
         try
         {
             foreach (var dir in Directory.EnumerateDirectories(ProjectsRoot))
             {
                 var p = Path.Combine(dir, name);
-                if (File.Exists(p)) return p;
+                if (!File.Exists(p)) continue;
+                _notFound.TryRemove(sessionId, out _);
+                return _found[sessionId] = p;
             }
+            _notFound[sessionId] = DateTime.UtcNow;
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         return null;
     }
 
-    public SessionInfo? GetSession(string sessionId, string? cwdHint = null)
+    public SessionInfo? GetSession(string sessionId, string? cwdHint = null, bool settle = false)
     {
-        var file = FindFile(sessionId, cwdHint);
+        var file = FindFile(sessionId, cwdHint, settle);
         return file == null ? null : GetSessionFromFile(file);
     }
 
@@ -145,6 +169,8 @@ public sealed class SessionStore
         private readonly List<string> _cwds = new();
         private string? _firstPrompt, _lastPrompt, _aiTitle, _customTitle, _agentName, _continuedIn, _gitBranch;
         private DateTimeOffset? _firstTs, _lastTs;
+        private Reply? _reply;
+        private ModelInfo? _model; // made from _reply when first asked for
         private bool _hasConversation;
 
         public ParseState(string path) => _path = path;
@@ -155,6 +181,8 @@ public sealed class SessionStore
             _cwds.Clear();
             _firstPrompt = _lastPrompt = _aiTitle = _customTitle = _agentName = _continuedIn = _gitBranch = null;
             _firstTs = _lastTs = null;
+            _reply = null;
+            _model = null;
             _hasConversation = false;
         }
 
@@ -188,6 +216,7 @@ public sealed class SessionStore
                     // has the latest activity, last-prompt and ai-title (Claude re-emits those constantly).
                     // Everything appended later is still read in full.
                     ReadLines(fs, 0, HeadBytes, carry, skipPartialFirst: false);
+                    _reply = null; // the head's replies are old: only one in the tail can be the latest
                     _offset = ReadLines(fs, len - TailBytes, len, carry, skipPartialFirst: true);
                 }
                 else
@@ -300,11 +329,14 @@ public sealed class SessionStore
                     case "assistant":
                     case "system":
                         if (type != "system") _hasConversation = true;
+                        DateTimeOffset? at = null;
                         if (Str(root, "timestamp") is { } ts && DateTimeOffset.TryParse(ts, out var t))
                         {
+                            at = t;
                             _firstTs ??= t;
                             if (_lastTs == null || t > _lastTs) _lastTs = t;
                         }
+                        if (type == "assistant") ReadReply(root, at);
                         if (type == "user" && ExtractUserText(root) is { } text)
                         {
                             _firstPrompt ??= text;
@@ -337,6 +369,36 @@ public sealed class SessionStore
 
         private static string? Str(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+        /// <summary>
+        /// The latest main-conversation reply so far. Kept as read and only turned into a <see cref="ModelInfo"/> when the
+        /// session is asked for, because a long transcript has thousands of replies and just the last one counts.
+        /// </summary>
+        private readonly record struct Reply(string Model, string? Effort, long? Context, DateTimeOffset? At);
+
+        /// <summary>
+        /// Notes a reply's model, effort and context, unless it's a subagent's (sidechain) or a synthetic one. The effort is
+        /// the level Claude Code recorded on the reply itself; a reply without one leaves it out.
+        /// </summary>
+        private void ReadReply(JsonElement root, DateTimeOffset? at)
+        {
+            if (True(root, "isSidechain")) return;
+            if (!root.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object) return;
+            if (!msg.TryGetProperty("model", out var id) || id.ValueKind != JsonValueKind.String || id.ValueEquals("<synthetic>"u8)) return;
+            long? context = null;
+            if (msg.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+                context = Tokens(usage, "input_tokens"u8, Tokens(usage, "cache_creation_input_tokens"u8, Tokens(usage, "cache_read_input_tokens"u8, null)));
+            // The same model and effort as before is the usual case: keep those strings instead of making new ones.
+            var model = _reply is { } r && id.ValueEquals(r.Model) ? r.Model : id.GetString()!;
+            string? effort = null;
+            if (root.TryGetProperty("effort", out var e) && e.ValueKind == JsonValueKind.String)
+                effort = _reply is { Effort: { } old } && e.ValueEquals(old) ? old : e.GetString();
+            _reply = new Reply(model, effort, context, at);
+            _model = null;
+        }
+
+        private static long? Tokens(JsonElement usage, ReadOnlySpan<byte> name, long? sum) =>
+            usage.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) && n >= 0 ? (sum ?? 0) + n : sum;
 
         private static bool True(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
@@ -409,6 +471,7 @@ public sealed class SessionStore
                 Started = _firstTs,
                 ContinuedIn = _continuedIn,
                 GitBranch = _gitBranch,
+                Model = _model ??= _reply is { } r ? ModelInfo.From(r.Model, r.Effort, r.Context, r.At) : null,
             };
         }
     }

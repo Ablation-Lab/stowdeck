@@ -47,9 +47,8 @@ public sealed class RunningBadgeTests
         var changed = new List<string?>();
         ((INotifyPropertyChanged)recent).PropertyChanged += (_, e) => changed.Add(e.PropertyName);
         recent.IsRunning = false;
-        Assert.Contains(nameof(RecentRow.RunningVisibility), changed);
-        Assert.Contains(nameof(RecentRow.Tooltip), changed);
-        Assert.Equal(System.Windows.Visibility.Collapsed, recent.RunningVisibility);
+        Assert.Contains(string.Empty, changed); // every binding on the row is read again
+        Assert.Equal("closed", recent.StatusText);
         changed.Clear();
         recent.IsRunning = false; // no change, no notification
         Assert.Empty(changed);
@@ -58,7 +57,8 @@ public sealed class RunningBadgeTests
         var snapChanged = new List<string?>();
         ((INotifyPropertyChanged)snap).PropertyChanged += (_, e) => snapChanged.Add(e.PropertyName);
         snap.IsRunning = false;
-        Assert.Contains(nameof(SnapshotSessionRow.RunningVisibility), snapChanged);
+        Assert.Contains(string.Empty, snapChanged);
+        Assert.Equal("Open", snap.ButtonText);
     }
 
     [Fact]

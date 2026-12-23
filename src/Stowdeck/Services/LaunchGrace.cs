@@ -36,4 +36,7 @@ public sealed class LaunchGrace
     }
 
     public int PendingCount => _pending.Count;
+
+    /// <summary>Opened from here moments ago and not seen running yet.</summary>
+    public bool IsPending(string? sessionId) => sessionId != null && _pending.TryGetValue(sessionId, out var at) && _now() - at <= _window;
 }

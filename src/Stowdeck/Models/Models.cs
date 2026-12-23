@@ -17,6 +17,8 @@ public sealed record SessionInfo
     public string? ContinuedIn { get; init; }
     /// <summary>The git branch the session was last on, as Claude Code recorded it (null outside a repository).</summary>
     public string? GitBranch { get; init; }
+    /// <summary>The model, effort and context of the latest reply (null when there's none in the part that was read).</summary>
+    public Services.ModelInfo? Model { get; init; }
 }
 
 public enum RunState { Working, Waiting, Idle, Other, Starting, Unmatched }
@@ -71,6 +73,8 @@ public sealed class SnapshotSession
     public string? Summary { get; set; }
     public DateTimeOffset? LastActive { get; set; }
     public string? Note { get; set; }
+    /// <summary>The group it was in when the snapshot was saved (none in snapshots from before 2.3; 2.2 leaves it alone).</summary>
+    [JsonConverter(typeof(SnapshotGroupConverter))] public SnapshotGroup? Group { get; set; }
     [JsonExtensionData] public Dictionary<string, System.Text.Json.JsonElement>? Extra { get; set; }
 
     /// <summary>
@@ -86,9 +90,13 @@ public sealed class SnapshotSession
 /// A terminal session saved in a snapshot. Reopening it opens a shell in <see cref="ProjectDir"/> and, only after
 /// the user confirms the exact text, runs <see cref="CommandLine"/> again.
 /// </summary>
-public sealed class SnapshotTerminal
+public sealed class SnapshotTerminal : IKeptEntry
 {
     public const string TerminalKind = "terminal";
+
+    /// <summary>In a group: only an entry marked as a terminal, with a folder, is used.</summary>
+    bool IKeptEntry.Accept(HashSet<string> seen) => Kind == TerminalKind && !string.IsNullOrWhiteSpace(ProjectDir);
+
     /// <summary>"terminal": marks the entry in the file. An entry without it is ignored, never assumed to be one.</summary>
     public string? Kind { get; set; }
     /// <summary>"agent" (a recognised CLI agent), "program" (some other command) or "shell" (an idle shell).</summary>
@@ -106,7 +114,49 @@ public sealed class SnapshotTerminal
     public string? CommandLine { get; set; }
     public DateTimeOffset? StartedAt { get; set; }
     public string? Note { get; set; }
+    /// <summary>In a snapshot: the group it was in when it was saved.</summary>
+    [JsonConverter(typeof(SnapshotGroupConverter))] public SnapshotGroup? Group { get; set; }
     [JsonExtensionData] public Dictionary<string, System.Text.Json.JsonElement>? Extra { get; set; }
+}
+
+/// <summary>A group as a snapshot remembers it: enough to show its heading and open its window again, even if the group has gone since.</summary>
+public sealed class SnapshotGroup
+{
+    public string? Id { get; set; }
+    public string? Name { get; set; }
+    public string? Colour { get; set; }
+    [JsonExtensionData] public Dictionary<string, System.Text.Json.JsonElement>? Extra { get; set; }
+
+    /// <summary>What was in the file, when it wasn't a group: not used, and written back as it was.</summary>
+    [JsonIgnore] internal System.Text.Json.JsonElement? Unusable { get; init; }
+
+    /// <summary>This group if it can be used (its id has the one accepted form), with its name cleaned; otherwise null.</summary>
+    [JsonIgnore] public SnapshotGroup? Usable => Unusable == null && SessionGroup.IsValidId(Id) ? this : null;
+    [JsonIgnore] public string DisplayName => SessionGroup.CleanName(Name) ?? "Group";
+
+    public static SnapshotGroup? From(SessionGroup? g) => g == null ? null : new SnapshotGroup { Id = g.Id, Name = g.Name, Colour = Services.GroupColours.Resolve(g.Colour) };
+}
+
+/// <summary>Reads a snapshot's "group" without letting a badly edited one make the whole snapshot unreadable.</summary>
+internal sealed class SnapshotGroupConverter : JsonConverter<SnapshotGroup>
+{
+    public override SnapshotGroup? Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options)
+    {
+        using var doc = System.Text.Json.JsonDocument.ParseValue(ref reader);
+        if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            try { return System.Text.Json.JsonSerializer.Deserialize<SnapshotGroup>(doc.RootElement, options); }
+            catch (System.Text.Json.JsonException) { }
+            catch (InvalidOperationException) { }
+        }
+        return new SnapshotGroup { Unusable = doc.RootElement.Clone() };
+    }
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, SnapshotGroup value, System.Text.Json.JsonSerializerOptions options)
+    {
+        if (value.Unusable is { } raw) raw.WriteTo(writer);
+        else System.Text.Json.JsonSerializer.Serialize(writer, value, options);
+    }
 }
 
 /// <summary>

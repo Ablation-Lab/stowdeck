@@ -23,7 +23,7 @@ public sealed class LiveLaunchTests(ITestOutputHelper output)
         Directory.CreateDirectory(b);
 
         LaunchResult result;
-        using (LaunchGuard.UserAction(LaunchGuard.Reopen))
+        using (LaunchGuard.UserAction(LaunchGuard.OpenSelected))
             result = Launcher.Launch(new[] { new LaunchItem(a, null, "plain folder"), new LaunchItem(b, null, "semi;colon it's") });
         output.WriteLine($"opened={result.OpenedItems.Count} skipped={result.Skipped.Count} error={result.Error} psFallback={result.UsedPowerShellWindows}");
         Assert.Null(result.Error);

@@ -49,6 +49,31 @@ public sealed class SessionStoreTests : IDisposable
         Assert.Equal(0, store.CachedCount);
     }
 
+    [Theory]
+    [InlineData("11111111-2222-3333-4444-555555555555", true)]
+    [InlineData("AAAAAAAA-bbbb-3333-4444-555555555555", true)]
+    [InlineData("\n11111111-2222-3333-4444-555555555555", false)]
+    [InlineData("11111111-2222-3333-4444-555555555555 ", false)]
+    [InlineData("+1111111-2222-3333-4444-555555555555", false)]
+    [InlineData("0x111111-2222-3333-4444-555555555555", false)]
+    [InlineData("111111112222333344445555555555555555", false)]
+    [InlineData("1111111\u0661-2222-3333-4444-555555555555", false)]
+    [InlineData(null, false)]
+    public void OnlyAPlainGuidIsASessionId(string? id, bool valid) => Assert.Equal(valid, SessionStore.IsValidSessionId(id));
+
+    [Fact]
+    public void AFileInAnUnexpectedFolderIsFoundAndAMissingOneIsLookedForAgain()
+    {
+        var store = new SessionStore(_root);
+        Assert.Null(store.FindFile(Id, @"C:\Elsewhere", settle: true));
+        Write(User(J("hello"), "2026-11-02T10:00:00Z"));
+        Assert.Null(store.FindFile(Id, @"C:\Elsewhere", settle: true));  // the timed refresh doesn't search every folder again yet
+        Assert.Equal(FilePath, store.FindFile(Id, @"C:\Elsewhere"));     // opening one always does
+        Assert.Equal(FilePath, store.FindFile(Id, @"C:\Elsewhere", settle: true));
+        File.Delete(FilePath);
+        Assert.Null(store.FindFile(Id, @"C:\Elsewhere", settle: true));  // gone: not remembered as being there
+    }
+
     [Fact]
     public void EncodeMatchesClaudeConvention()
     {
