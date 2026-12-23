@@ -230,6 +230,7 @@ public static class HelpContent
                 {
                     "**Only on your click:** windows open only from Open, Reopen selected, Restore, New session, a Tools item and Open folder. Every launch is logged in %APPDATA%\\Stowdeck\\logs.",
                     "**Read-only:** Claude Code's files and processes, and the terminals on the Terminals tab, are only ever read, never changed or closed.",
+                    "**Show does two things only:** it restores a session's window if it's minimised, and brings it to the front. It works only when you click it (or press Enter, or double-click), and each use is logged. Stowdeck never types into, closes, moves or resizes another program's window.",
                     "**Your data:** snapshots, settings and session names live in %APPDATA%\\Stowdeck.",
                     "**More detail:** README.md in the Stowdeck repository covers everything, including the command line, the Claude Code skill and plugin, and the MCP connector for Claude Desktop.",
                 }),

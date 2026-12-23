@@ -25,29 +25,26 @@
             <Setter Property="Foreground" Value="{DynamicResource Faint}"/>
         </Style>
         <Style x:Key="RowOpenButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Content" Value="Open"/>
-            <Setter Property="Padding" Value="12,3"/>
+            <Setter Property="Content" Value="{Binding ButtonText}"/>
+            <Setter Property="IsEnabled" Value="{Binding CanPress}"/>
+            <Setter Property="ToolTip" Value="{Binding ButtonTooltip}"/>
+            <Setter Property="MinWidth" Value="56"/>
+            <Setter Property="Padding" Value="8,3"/>
             <Setter Property="Margin" Value="12,0,0,0"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
         </Style>
-        <!-- Tools on a row: a dropdown of what applies to that project (folder, editor, GitHub, Studio, dev server). -->
-        <Style x:Key="RowToolsButton" TargetType="Button" BasedOn="{StaticResource RowOpenButton}">
-            <Setter Property="Content" Value="Tools"/>
-            <Setter Property="Padding" Value="9,3"/>
-            <Setter Property="AutomationProperties.Name" Value="Tools"/>
-            <Setter Property="ContentTemplate">
-                <Setter.Value>
-                    <DataTemplate>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding}"/>
-                            <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="8"
-                                       Margin="5,1,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </DataTemplate>
-                </Setter.Value>
-            </Setter>
+        <!-- The row's ⋯ button: the same menu as a right-click. -->
+        <Style x:Key="RowMenuButton" TargetType="Button" BasedOn="{StaticResource LinkButton}">
+            <Setter Property="Content" Value="&#xE712;"/>
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="7,5"/>
+            <Setter Property="Margin" Value="4,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="ToolTip" Value="More (right-click the row for the same menu)"/>
+            <Setter Property="AutomationProperties.Name" Value="More"/>
         </Style>
         <Style x:Key="CellText" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12"/>
@@ -93,8 +90,8 @@
                     <TextBlock Text="{Binding StatusDetail}" Style="{StaticResource CellDetail}" HorizontalAlignment="Right"/>
                 </StackPanel>
                 <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource RowToolsButton}" Click="Tools_Click" IsEnabled="{Binding CanUseTools}" ToolTip="{Binding ToolsTooltip}"/>
-                    <Button Style="{StaticResource RowOpenButton}" Margin="6,0,0,0" Click="Open_Click" IsEnabled="{Binding CanOpen}" ToolTip="{Binding OpenTooltip}"/>
+                    <Button Style="{StaticResource RowOpenButton}" Click="RowButton_Click"/>
+                    <Button Style="{StaticResource RowMenuButton}" Click="RowMenu_Click"/>
                 </StackPanel>
             </Grid>
             <DataTemplate.Triggers>
@@ -104,16 +101,10 @@
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
-        <!-- Right-click a row: Open, Rename (your own name for the session), Clear name. -->
-        <ContextMenu x:Key="RowMenu" x:Shared="False" Opened="RowMenu_Opened">
-            <MenuItem Header="Open" Click="MenuOpen_Click"/>
-            <MenuItem Header="Rename…" InputGestureText="F2" Click="MenuRename_Click"/>
-            <MenuItem Header="Clear name" Click="MenuClearName_Click"/>
-        </ContextMenu>
-        <!-- Double-click (or Enter) on a row does the same as its Open button. -->
+        <!-- Double-click (or Enter) on a row does the same as its button; right-click opens the same menu as ⋯. -->
         <Style x:Key="OpenableItem" TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
             <EventSetter Event="MouseDoubleClick" Handler="Row_DoubleClick"/>
-            <Setter Property="ContextMenu" Value="{StaticResource RowMenu}"/>
+            <EventSetter Event="ContextMenuOpening" Handler="Row_ContextMenuOpening"/>
         </Style>
     </Window.Resources>
 
@@ -283,10 +274,8 @@
                                                TextWrapping="Wrap" Margin="0,3,0,0" Visibility="{Binding NoteVisibility}"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button Style="{StaticResource RowToolsButton}" Click="Tools_Click"
-                                            IsEnabled="{Binding CanUseTools}" ToolTip="{Binding ToolsTooltip}"/>
-                                    <Button Style="{StaticResource RowOpenButton}" Margin="6,0,0,0" Click="Open_Click"
-                                            IsEnabled="{Binding CanOpen}" ToolTip="{Binding OpenTooltip}"/>
+                                    <Button Style="{StaticResource RowOpenButton}" Click="RowButton_Click"/>
+                    <Button Style="{StaticResource RowMenuButton}" Click="RowMenu_Click"/>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
@@ -324,10 +313,8 @@
                                            TextWrapping="Wrap" Margin="0,3,0,0" Visibility="{Binding NoteVisibility}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Style="{StaticResource RowToolsButton}" Click="Tools_Click"
-                                        IsEnabled="{Binding CanUseTools}" ToolTip="{Binding ToolsTooltip}"/>
-                                <Button Style="{StaticResource RowOpenButton}" Margin="6,0,0,0" Click="Open_Click"
-                                        IsEnabled="{Binding CanOpen}" ToolTip="{Binding OpenTooltip}"/>
+                                <Button Style="{StaticResource RowOpenButton}" Click="RowButton_Click"/>
+                    <Button Style="{StaticResource RowMenuButton}" Click="RowMenu_Click"/>
                             </StackPanel>
                             </Grid>
                         </DataTemplate>

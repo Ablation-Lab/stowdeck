@@ -125,41 +125,11 @@ public partial class MainWindow : Window
 
     private void Help_Click(object sender, RoutedEventArgs e) => ShowHelp();
 
-    // ============================================================ Tools (per row)
+    // ============================================================ project tools (the row menu)
 
     /// <summary>When an npm tool was last started from here, per tool and folder: it takes a few seconds before it can be detected.</summary>
     private readonly Dictionary<string, DateTime> _npmStarted = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan NpmStartupGrace = TimeSpan.FromSeconds(30);
-
-    /// <summary>
-    /// A row's Tools button: works out which tools apply to its folder (off the UI thread: small local reads only) and
-    /// opens the dropdown under the button. Clicking an item runs it straight away.
-    /// </summary>
-    private async void Tools_Click(object sender, RoutedEventArgs e)
-    {
-        e.Handled = true;
-        if (sender is not FrameworkElement { DataContext: IProjectRow row } button || row.ProjectFolder is not { } dir) return;
-        button.IsEnabled = false;
-        try
-        {
-            var (tools, vsCode) = await Task.Run(() =>
-            {
-                if (!FolderProbe.Exists(dir)) return ((List<ProjectTool>?)null, (string?)null);
-                var code = ProjectTools.FindVSCode();
-                return (ProjectTools.For(dir, code), code);
-            });
-            ToolsMenu.Show(ToolsMenu.Build(tools, vsCode, tool => _ = RunToolAsync(tool, dir, vsCode)), button);
-        }
-        catch (Exception ex)
-        {
-            App.Log(ex);
-            SetAllStatus("Couldn't read the project's tools: " + ex.Message);
-        }
-        finally
-        {
-            button.IsEnabled = ProjectRow.CanUseTools(row);
-        }
-    }
 
     private async Task RunToolAsync(ProjectTool tool, string dir, string? vsCode)
     {
@@ -1211,13 +1181,7 @@ public partial class MainWindow : Window
 
     // ============================================================ open one row
 
-    private async void Open_Click(object sender, RoutedEventArgs e)
-    {
-        e.Handled = true;
-        if (sender is FrameworkElement { DataContext: { } row }) await OpenRowAsync(row);
-    }
-
-    /// <summary>Double-click on a row = its Open button (but not when double-clicking its checkbox or button).</summary>
+    /// <summary>Double-click on a row = its button, Show or Open (but not when double-clicking its checkbox or button).</summary>
     private async void Row_DoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left || IsInside<System.Windows.Controls.Primitives.ButtonBase>(e.OriginalSource as DependencyObject))
@@ -1225,11 +1189,11 @@ public partial class MainWindow : Window
         if (sender is System.Windows.Controls.ListBoxItem { DataContext: { } row })
         {
             e.Handled = true;
-            await OpenRowAsync(row);
+            await RowActionAsync(row);
         }
     }
 
-    /// <summary>Enter opens the selected row; Space ticks it on the Recent tab.</summary>
+    /// <summary>Enter shows or opens the selected row; Space ticks it on the Recent tab; Ctrl+C copies its name.</summary>
     private async void SessionList_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (sender is not System.Windows.Controls.ListBox list || list.SelectedItem is not { } row) return;
@@ -1241,7 +1205,12 @@ public partial class MainWindow : Window
         else if (e.Key == Key.Enter && !IsInside<System.Windows.Controls.Primitives.ButtonBase>(e.OriginalSource as DependencyObject))
         {
             e.Handled = true;
-            await OpenRowAsync(row);
+            await RowActionAsync(row);
+        }
+        else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            CopyNames(list.SelectedItems.OfType<IOpenableRow>().Select(r => r.MainLabel).ToList());
         }
         else if (e.Key == Key.F2)
         {
@@ -1257,13 +1226,9 @@ public partial class MainWindow : Window
             await OpenTerminalEntryAsync(terminalRow);
             return;
         }
-        var (item, reason) = row switch
-        {
-            CurrentRow c => (c.ToLaunchItem(), c.OpenTooltip),
-            RecentRow r => (r.ToLaunchItem(), r.OpenTooltip),
-            SnapshotSessionRow s => (s.ToLaunchItem(), s.OpenTooltip),
-            _ => ((LaunchItem?)null, "Can't open this row"),
-        };
+        var openable = row as IOpenableRow;
+        var item = openable?.ToLaunchItem();
+        var reason = openable?.OpenTooltip ?? "Can't open this row";
         if (item == null)
         {
             MessageBox.Show(this, reason + ".", "Stowdeck", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1297,49 +1262,6 @@ public partial class MainWindow : Window
     }
 
     // ============================================================ names (right-click > Rename / F2)
-
-    private static object? MenuRow(object sender) =>
-        sender is FrameworkElement { DataContext: { } row } ? row : null;
-
-    private void RowMenu_Opened(object sender, RoutedEventArgs e)
-    {
-        if (sender is not System.Windows.Controls.ContextMenu menu) return;
-        var row = menu.DataContext;
-        var nameable = row as INameableRow;
-        foreach (var item in menu.Items.OfType<System.Windows.Controls.MenuItem>())
-        {
-            switch (item.Header as string)
-            {
-                case "Open":
-                    item.IsEnabled = row switch
-                    {
-                        CurrentRow c => c.CanOpen, RecentRow r => r.CanOpen, SnapshotSessionRow s => s.CanOpen, SnapshotTerminalRow t => t.CanOpen, _ => false,
-                    };
-                    break;
-                case "Rename…":
-                    item.IsEnabled = nameable?.NameableSessionId != null;
-                    break;
-                case "Clear name":
-                    item.IsEnabled = nameable?.NameableSessionId != null && _names.Get(nameable.NameableSessionId) != null;
-                    break;
-            }
-        }
-    }
-
-    private async void MenuOpen_Click(object sender, RoutedEventArgs e)
-    {
-        if (MenuRow(sender) is { } row) await OpenRowAsync(row);
-    }
-
-    private void MenuRename_Click(object sender, RoutedEventArgs e)
-    {
-        if (MenuRow(sender) is { } row) RenameRow(row);
-    }
-
-    private void MenuClearName_Click(object sender, RoutedEventArgs e)
-    {
-        if (MenuRow(sender) is INameableRow { NameableSessionId: { } id }) SetNickname(id, null);
-    }
 
     /// <summary>Asks for a new name; an empty name goes back to the session's own title.</summary>
     private void RenameRow(object row)

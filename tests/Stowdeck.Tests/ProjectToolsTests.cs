@@ -292,18 +292,6 @@ public sealed class ProjectToolsTests : IDisposable
         Assert.Equal(System.Windows.Visibility.Collapsed, badge.Visibility);
     }
 
-    [Fact]
-    public void ToolsNeedAnExistingProjectFolder()
-    {
-        var ok = new SnapshotSessionRow { Session = new Models.SnapshotSession { ProjectDir = @"C:\Projects\demo" } };
-        Assert.True(ok.CanUseTools);
-        var missing = new SnapshotSessionRow { Session = new Models.SnapshotSession { ProjectDir = @"C:\Projects\demo" }, FolderMissing = true };
-        Assert.False(missing.CanUseTools);
-        Assert.Contains("missing", missing.ToolsTooltip);
-        var none = new SnapshotSessionRow { Session = new Models.SnapshotSession { ProjectDir = "" } };
-        Assert.False(none.CanUseTools);
-    }
-
     // ------------------------------------------------------------------ how each item starts
 
     private static readonly string Explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");

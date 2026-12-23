@@ -269,6 +269,16 @@
             </Setter>
         </Style>
 
+        <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Background="{DynamicResource Border}" Margin="8,4"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- TextBox -->
         <Style TargetType="TextBox">
             <Setter Property="Foreground" Value="{DynamicResource Text}"/>

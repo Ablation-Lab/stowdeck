@@ -11,19 +11,16 @@ namespace Stowdeck.Tests;
 /// TargetType="Window" style silently doesn't apply to Window subclasses, which once left all windows white with
 /// near-invisible light text. Only one WPF Application can exist per process, so the windows are checked in one test.
 /// </summary>
+[Collection(UiThread.Collection)]
 public sealed class ThemeTests
 {
     [Fact]
-    public void AllWindowsFollowTheThemeLive()
+    public async Task AllWindowsFollowTheThemeLive()
     {
         var results = new List<string>();
-        Exception? error = null;
-        var t = new Thread(() =>
+        await UiThread.Run(() =>
         {
-            try
-            {
-                var app = new App();
-                app.InitializeComponent();
+                var app = Application.Current;
                 var windows = new Window[]
                 {
                     new MainWindow(),
@@ -87,17 +84,7 @@ public sealed class ThemeTests
                     if (template?.Triggers.OfType<Trigger>().Any(t => t.Property == UIElement.IsKeyboardFocusedProperty) == true)
                         results.Add($"{key}: has a sticky IsKeyboardFocused trigger");
                 }
-                app.Shutdown();
-            }
-            catch (Exception ex)
-            {
-                error = ex;
-            }
         });
-        t.SetApartmentState(ApartmentState.STA);
-        t.Start();
-        Assert.True(t.Join(TimeSpan.FromSeconds(60)), "window construction hung");
-        Assert.Null(error);
         Assert.Empty(results);
     }
 

@@ -260,6 +260,8 @@ public sealed class CurrentRow : SessionRow
     public override string? NameableSessionId => SessionStore.IsValidSessionId(Running.SessionId) ? Running.SessionId : null;
     public override string? ProjectFolder => ProjectDir;
 
+    public override bool IsOpen => true;
+    public override int? Pid => Running.Pid;
     /// <summary>Only a matched session with a conversation file can be resumed by ID.</summary>
     public override bool CanOpen => ProjectDir != null && SessionId != null && Info != null;
     public override string OpenTooltip => CanOpen
@@ -394,6 +396,7 @@ public sealed class RecentRow : SessionRow
     public override string StatusText => IsRunning ? "running" : "closed";
     public override string StatusDetail => Fmt.When(Info.LastActive);
     public override Brush StatusBrush => Brushes2.Other;
+    public override bool IsOpen => IsRunning;
     public override bool CanOpen => Info.ProjectDir != null;
     public override string OpenTooltip => CanOpen ? "Open this session in a new window" : "Can't open: the session's folder isn't known";
     public override LaunchItem? ToLaunchItem() => CanOpen ? new LaunchItem(Info.ProjectDir!, Info.SessionId, FolderName, Nickname) : null;
@@ -426,7 +429,7 @@ public sealed class SnapshotListItem
         : File.Error ?? "";
 }
 
-public sealed class SnapshotSessionRow : Observable, INameableRow, IProjectRow
+public sealed class SnapshotSessionRow : Observable, INameableRow, IProjectRow, IOpenableRow
 {
     private bool _isRunning;
     private string? _liveNickname;
@@ -453,8 +456,7 @@ public sealed class SnapshotSessionRow : Observable, INameableRow, IProjectRow
         {
             if (_isRunning == value) return;
             _isRunning = value;
-            Raise(nameof(IsRunning));
-            Raise(nameof(RunningVisibility));
+            Raise(string.Empty);
         }
     }
     public string FolderName => Fmt.FolderName(Session.ProjectDir);
@@ -469,11 +471,13 @@ public sealed class SnapshotSessionRow : Observable, INameableRow, IProjectRow
         ? "New session in this folder"
         : Fmt.Trim(Session.Summary, 160); // the title is now the main label
     public bool CanOpen => !string.IsNullOrWhiteSpace(Session.ProjectDir);
-    // Tools button and "uncommitted changes" badge (IProjectRow).
+    public bool IsOpen => IsRunning;
+    public int? Pid => null;
+    public string ButtonText => IsOpen ? "Show" : "Open";
+    public bool CanPress => IsOpen || CanOpen;
+    public string ButtonTooltip => IsOpen ? "Bring this session's window to the front" : OpenTooltip;
     public GitBadge Git { get; } = new();
     public string? ProjectFolder => Session.ProjectDir;
-    public bool CanUseTools => ProjectRow.CanUseTools(this);
-    public string ToolsTooltip => ProjectRow.ToolsTooltip(this);
     public string OpenTooltip => !CanOpen ? "Can't open: no folder recorded"
         : Session.SessionId == null ? "Start a new Claude Code session in this folder (no session ID was saved)"
         : "Open this session in a new window";

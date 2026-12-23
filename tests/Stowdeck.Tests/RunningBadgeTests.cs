@@ -57,7 +57,8 @@ public sealed class RunningBadgeTests
         var snapChanged = new List<string?>();
         ((INotifyPropertyChanged)snap).PropertyChanged += (_, e) => snapChanged.Add(e.PropertyName);
         snap.IsRunning = false;
-        Assert.Contains(nameof(SnapshotSessionRow.RunningVisibility), snapChanged);
+        Assert.Contains(string.Empty, snapChanged);
+        Assert.Equal("Open", snap.ButtonText);
     }
 
     [Fact]

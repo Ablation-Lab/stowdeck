@@ -193,7 +193,27 @@ internal static class Native
     /// windows are reported too (Visible = false): they never become sessions, but a process that owns any console
     /// of its own isn't part of another terminal's session.
     /// </summary>
-    internal readonly record struct ConsoleOwner(int Pid, ConsoleKind Kind, bool Visible = true);
+    internal readonly record struct ConsoleOwner(int Pid, ConsoleKind Kind, bool Visible = true, IntPtr Hwnd = default);
+
+    /// <summary>What a window is right now: its class, owning process and state.</summary>
+    internal readonly record struct WindowFacts(string ClassName, int Pid, bool Visible, bool Minimised);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    /// <summary>The window at the top of a window's owner chain: for a Windows Terminal tab's hidden console window, the Terminal window.</summary>
+    public static IntPtr RootOwner(IntPtr hwnd) => GetAncestor(hwnd, 3 /*GA_ROOTOWNER*/);
+
+    /// <summary>Reads a window's class, owner and state (no message is sent to it). Null if there's no such window.</summary>
+    public static WindowFacts? QueryWindow(IntPtr hwnd)
+    {
+        var cls = new StringBuilder(128);
+        if (hwnd == IntPtr.Zero || GetClassName(hwnd, cls, cls.Capacity) == 0 || GetWindowThreadProcessId(hwnd, out var pid) == 0) return null;
+        return new WindowFacts(cls.ToString(), pid, IsWindowVisible(hwnd), IsIconic(hwnd));
+    }
 
     /// <summary>
     /// Console windows on the desktop and their owners. A classic console window (ConsoleWindowClass) is a
@@ -214,7 +234,7 @@ internal static class Native
                 : name == "ConsoleWindowClass" ? ConsoleKind.Classic
                 : null;
             if (kind != null && GetWindowThreadProcessId(hwnd, out var pid) != 0 && pid > 0)
-                list.Add(new ConsoleOwner(pid, kind.Value, kind == ConsoleKind.Pseudo || IsWindowVisible(hwnd)));
+                list.Add(new ConsoleOwner(pid, kind.Value, kind == ConsoleKind.Pseudo || IsWindowVisible(hwnd), hwnd));
             return true;
         }, IntPtr.Zero);
         return list;
@@ -336,46 +356,6 @@ internal static class Native
             }
         }
         return list;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct ShFileInfo
-    {
-        public IntPtr Icon;
-        public int IconIndex;
-        public uint Attributes;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string DisplayName;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string TypeName;
-    }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr SHGetFileInfo(string path, uint attributes, ref ShFileInfo info, uint size, uint flags);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr icon);
-
-    private const uint SHGFI_ICON = 0x100, SHGFI_SMALLICON = 0x1;
-
-    /// <summary>
-    /// A program's small (16 px) icon as Windows shows it, for the Tools menu. The file is only read; the caller must
-    /// pass the handle to <see cref="FreeIcon"/>. Zero if there's none.
-    /// </summary>
-    public static IntPtr SmallFileIcon(string path)
-    {
-        try
-        {
-            var info = new ShFileInfo();
-            return SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf<ShFileInfo>(), SHGFI_ICON | SHGFI_SMALLICON) != IntPtr.Zero ? info.Icon : IntPtr.Zero;
-        }
-        catch
-        {
-            return IntPtr.Zero;
-        }
-    }
-
-    public static void FreeIcon(IntPtr icon)
-    {
-        if (icon != IntPtr.Zero) DestroyIcon(icon);
     }
 
     [DllImport("user32.dll")]

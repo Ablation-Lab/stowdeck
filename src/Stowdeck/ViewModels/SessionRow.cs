@@ -36,7 +36,7 @@ public sealed class RowColumns : Observable
 }
 
 /// <summary>What a row on the Current or Recent tab shows. One template draws them all, so they can't drift apart.</summary>
-public abstract class SessionRow : Observable, INameableRow, IProjectRow, ISearchableRow
+public abstract class SessionRow : Observable, INameableRow, IProjectRow, ISearchableRow, IOpenableRow
 {
     private string? _nickname;
 
@@ -95,18 +95,20 @@ public abstract class SessionRow : Observable, INameableRow, IProjectRow, ISearc
         Raise(nameof(DotFill));
     }
 
-    // ------------------------------------------------------------ opening
+    // ------------------------------------------------------------ showing and opening
 
+    public abstract bool IsOpen { get; }
+    public virtual int? Pid => null;
+    /// <summary>The row's one button: Show for an open session, Open for a closed one.</summary>
+    public string ButtonText => IsOpen ? "Show" : "Open";
+    public bool CanPress => IsOpen || CanOpen;
+    public string ButtonTooltip => IsOpen ? "Bring this session's window to the front" : OpenTooltip;
     public abstract bool CanOpen { get; }
     public abstract string OpenTooltip { get; }
     public abstract LaunchItem? ToLaunchItem();
     public abstract string Tooltip { get; }
 
-    // ------------------------------------------------------------ project tools and git
-
     public GitBadge Git { get; } = new();
-    public bool CanUseTools => ProjectRow.CanUseTools(this);
-    public string ToolsTooltip => ProjectRow.ToolsTooltip(this);
 
     // ------------------------------------------------------------ search
 
