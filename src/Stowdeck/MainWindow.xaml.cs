@@ -14,9 +14,9 @@ namespace Stowdeck;
 
 public partial class MainWindow : Window
 {
-    private readonly SessionStore _store = new();
-    private readonly RunningScanner _scanner = new();
-    private readonly SnapshotStore _snapshots = new();
+    private readonly SessionStore _store;
+    private readonly RunningScanner _scanner;
+    private readonly SnapshotStore _snapshots;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(10) };
 
     private readonly ObservableCollection<CurrentRow> _currentRows = new();
@@ -24,7 +24,7 @@ public partial class MainWindow : Window
     /// <summary>Sessions we just opened count as running until they register (see <see cref="LaunchGrace"/>).</summary>
     private readonly LaunchGrace _launchGrace = new();
     /// <summary>Your names for sessions (Stowdeck's own file; Claude Code's files are never touched).</summary>
-    private readonly NicknameStore _names = new();
+    private readonly NicknameStore _names;
     /// <summary>Names given in the New session dialog, waiting for that session to show up under Current.</summary>
     private readonly List<PendingName> _pendingNames = new();
     private bool _pendingWatchRunning;
@@ -32,7 +32,7 @@ public partial class MainWindow : Window
     private bool _badgeRefreshBusy;
     private readonly ObservableCollection<RecentRow> _recentRows = new();
     /// <summary>Terminal sessions that aren't Claude Code (Terminals tab). Read-only detection, like Current.</summary>
-    private readonly TerminalScanner _terminalScanner = new();
+    private readonly TerminalScanner _terminalScanner;
     private readonly ObservableCollection<TerminalRow> _terminalRows = new();
     private Task? _terminalRefresh;
     private string _terminalStatus = "";
@@ -44,14 +44,33 @@ public partial class MainWindow : Window
     private string _currentStatus = "", _recentStatus = "", _snapshotStatus = "";
     private DateTime _lastCurrentRefresh = DateTime.MinValue;
 
-    public MainWindow()
+    /// <summary>Where the window's lists come from. Tests and previews pass their own; the app uses the real ones.</summary>
+    internal sealed record Sources
     {
+        public SessionStore Store { get; init; } = new();
+        public RunningScanner Scanner { get; init; } = new();
+        public SnapshotStore Snapshots { get; init; } = new();
+        public NicknameStore Names { get; init; } = new();
+        public TerminalScanner Terminals { get; init; } = new();
+    }
+
+    public MainWindow() : this(new Sources()) { }
+
+    internal MainWindow(Sources sources)
+    {
+        _store = sources.Store;
+        _scanner = sources.Scanner;
+        _snapshots = sources.Snapshots;
+        _names = sources.Names;
+        _terminalScanner = sources.Terminals;
         InitializeComponent();
         CurrentList.ItemsSource = _currentRows;
         RecentList.ItemsSource = _recentRows;
         TerminalList.ItemsSource = _terminalRows;
         InitSearch();
         InitTheme();
+        var columns = (RowColumns)Resources["Columns"];
+        SizeChanged += (_, e) => columns.Fit(e.NewSize.Width);
         _git.Updated += GitChecked;
         ShowVersion(BuildInfo.Current, null);
         ShowRuntime(DotNetRuntime.Current, null, null);

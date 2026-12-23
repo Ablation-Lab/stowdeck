@@ -33,6 +33,19 @@ internal static class Fmt
         return v.ToLocalTime().ToString("d MMM");
     }
 
+    public const string JustNow = "just now";
+
+    /// <summary>How long ago, for the status column: "9m", "2h", "1d", or "just now" in the first minute.</summary>
+    public static string Age(DateTimeOffset? since)
+    {
+        if (since is not { } v) return "";
+        var d = DateTimeOffset.Now - v;
+        return d < TimeSpan.FromMinutes(1) ? JustNow
+            : d < TimeSpan.FromHours(1) ? $"{(int)d.TotalMinutes}m"
+            : d < TimeSpan.FromDays(1) ? $"{(int)d.TotalHours}h"
+            : $"{(int)d.TotalDays}d";
+    }
+
     public static string When(DateTimeOffset? t)
     {
         if (t is not { } v) return "";
@@ -215,116 +228,94 @@ internal static class Brushes2
 /// A row on the "Current" tab. Rows are updated in place on each refresh (keyed by PID) so tooltips,
 /// scroll position and focus survive the 10-second auto-refresh.
 /// </summary>
-public sealed class CurrentRow : Observable, INameableRow, IProjectRow, ISearchableRow
+public sealed class CurrentRow : SessionRow
 {
     private RunningSession _running;
     private SessionInfo? _info;
-    private bool _folderMissing;
-    private string? _nickname;
 
     /// <summary>Build off the UI thread: <paramref name="folderMissing"/> comes from <see cref="Services.FolderProbe"/>.</summary>
     public CurrentRow(RunningSession running, SessionInfo? info, bool folderMissing, string? nickname = null)
     {
         _running = running;
         _info = info;
-        _folderMissing = folderMissing;
-        _nickname = nickname;
+        FolderMissing = folderMissing;
+        Nickname = nickname;
     }
 
     public void UpdateFrom(CurrentRow newer)
     {
         _running = newer._running;
         _info = newer._info;
-        _folderMissing = newer._folderMissing;
-        _nickname = newer._nickname;
-        Raise(string.Empty); // refresh every binding on this row
-    }
-
-    public string? NameableSessionId => SessionStore.IsValidSessionId(Running.SessionId) ? Running.SessionId : null;
-    public string? Nickname
-    {
-        get => _nickname;
-        set { _nickname = value; Raise(string.Empty); }
-    }
-
-    public void RefreshTimes() => Raise(nameof(AgoText));
-
-    /// <summary>After a light/dark switch: the status colour comes from the new palette.</summary>
-    public void RefreshTheme() => Raise(nameof(StatusBrush));
-
-    public RowSearch Search { get; } = new();
-    public bool IsSearchMatch => Search.IsMatch;
-    public string? SearchSessionId => NameableSessionId;
-    public string? TranscriptPath => Info?.FilePath;
-    public IEnumerable<SearchField> SearchFields() =>
-        SearchFieldsFor.Session(MainLabel, SecondaryText, Nickname, Title, ProjectDir, Info?.GitBranch, Git);
-    public void ShowSearch(SearchQuery? query, SearchMatch match, bool inConversations)
-    {
-        if (Search.Apply(query, match, inConversations)) Raise(nameof(IsSearchMatch));
+        FolderMissing = newer.FolderMissing;
+        Nickname = newer.Nickname; // also refreshes every binding on this row
     }
 
     public RunningSession Running => _running;
     public SessionInfo? Info => _info;
-
     public string? SessionId => Running.SessionId;
     public string? ProjectDir => Info?.ProjectDir ?? Running.Cwd;
-    public string FolderName => Fmt.FolderName(ProjectDir);
-    public bool FolderMissing => _folderMissing;
-    public Visibility MissingVisibility => FolderMissing ? Visibility.Visible : Visibility.Collapsed;
 
-    private string? Title => Running.Name ?? Info?.Title;
-    public string MainLabel => Fmt.MainLabel(Nickname, Title, ProjectDir);
-    public string SecondaryText => Fmt.SecondaryText(Nickname, Title, ProjectDir);
-    public Visibility SecondaryVisibility => SecondaryText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    protected override SessionInfo? Session => _info;
+    protected override string? Title => Running.Name ?? Info?.Title;
+    public override string? NameableSessionId => SessionStore.IsValidSessionId(Running.SessionId) ? Running.SessionId : null;
+    public override string? ProjectFolder => ProjectDir;
 
     /// <summary>Only a matched session with a conversation file can be resumed by ID.</summary>
-    public bool CanOpen => ProjectDir != null && SessionId != null && Info != null;
-    // Tools button and "uncommitted changes" badge (IProjectRow).
-    public GitBadge Git { get; } = new();
-    public string? ProjectFolder => ProjectDir;
-    public bool CanUseTools => ProjectRow.CanUseTools(this);
-    public string ToolsTooltip => ProjectRow.ToolsTooltip(this);
-    public string OpenTooltip => CanOpen
+    public override bool CanOpen => ProjectDir != null && SessionId != null && Info != null;
+    public override string OpenTooltip => CanOpen
         ? "Open this session in a new window (it's already running, so you'll be asked first)"
         : Running.State is RunState.Unmatched or RunState.Starting
             ? "Can't open: this process isn't matched to a session ID"
             : "Can't open: the session has no messages yet, so there's nothing to resume";
-    public LaunchItem? ToLaunchItem() => CanOpen ? new LaunchItem(ProjectDir!, SessionId, FolderName, Nickname) : null;
+    public override LaunchItem? ToLaunchItem() => CanOpen ? new LaunchItem(ProjectDir!, SessionId, FolderName, Nickname) : null;
 
-    public string Summary =>
+    public override string Summary =>
         Running.State == RunState.Unmatched ? "Unmatched: " + (Running.Cwd == null ? "folder unknown" : "not in Claude's session registry")
         : Running.State == RunState.Starting ? "Starting…"
         : Info == null ? "New session (no messages yet)"
-        : Fmt.Trim(Info.LastPrompt, 160);
+        : Fmt.Trim(PromptText.Shown(Info.LastPrompt), 200);
 
     public DateTimeOffset? LastActive => Info?.LastActive ?? Running.StatusUpdatedAt ?? Running.StartedAt;
-    public string AgoText => Fmt.Ago(LastActive);
 
-    public string StatusText => Running.State switch
+    public override string StatusText => Running.State switch
     {
         RunState.Working => "working",
-        RunState.Waiting => "needs input",
+        RunState.Waiting => "needs you",
         RunState.Idle => "idle",
         RunState.Unmatched => "unmatched",
         RunState.Starting => "starting",
         _ => Running.RawStatus ?? "unknown",
     };
 
-    public Brush StatusBrush => Running.State switch
+    /// <summary>Since the status last changed, where Claude Code says when; otherwise since the last message.</summary>
+    public override string StatusDetail
+    {
+        get
+        {
+            var since = Running.State is RunState.Unmatched or RunState.Starting ? Running.StartedAt : Running.StatusUpdatedAt ?? LastActive;
+            var age = Fmt.Age(since);
+            return Running.State == RunState.Working && age.Length > 0 && age != Fmt.JustNow ? "for " + age : age;
+        }
+    }
+
+    public override bool NeedsYou => Running.State == RunState.Waiting;
+    public override Visibility DotVisibility => Visibility.Visible;
+    public override Brush DotFill => Running.State is RunState.Working or RunState.Waiting ? StatusBrush : Brushes.Transparent;
+    public override Brush StatusBrush => Running.State switch
     {
         RunState.Working => Brushes2.Working,
         RunState.Waiting => Brushes2.Waiting,
         RunState.Idle => Brushes2.Idle,
-        RunState.Unmatched => Brushes2.Unmatched,
         _ => Brushes2.Other,
     };
 
-    public string Tooltip
+    public override string Tooltip
     {
         get
         {
             var lines = new List<string> { Fmt.TooltipHeader(Nickname, Title, ProjectDir, SessionId) };
             lines.Add("PID: " + Running.Pid + (Running.StartedAt is { } s ? "   started " + Fmt.When(s) : ""));
+            if (LastActive is { } la) lines.Add("Last active: " + Fmt.When(la));
             if (Info?.LastPrompt is { } lp) lines.Add("Last message: " + Fmt.Trim(lp, 300));
             if (Running.Note != null) lines.Add(Running.Note);
             if (FolderMissing) lines.Add("Folder no longer exists.");
@@ -334,7 +325,7 @@ public sealed class CurrentRow : Observable, INameableRow, IProjectRow, ISearcha
 }
 
 /// <summary>A row on the "Recent" tab.</summary>
-public sealed class RecentRow : Observable, INameableRow, IProjectRow, ISearchableRow
+public sealed class RecentRow : SessionRow
 {
     /// <summary>
     /// Brings <paramref name="rows"/> in line with <paramref name="fresh"/> in place (keyed by session ID), so the
@@ -377,21 +368,14 @@ public sealed class RecentRow : Observable, INameableRow, IProjectRow, ISearchab
 
     private bool _isChecked;
     private bool _isRunning;
-    private string? _nickname;
     public required SessionInfo Info { get; init; }
 
-    public string? NameableSessionId => Info.SessionId;
-    public string? Nickname
-    {
-        get => _nickname;
-        set
-        {
-            _nickname = value;
-            Raise(nameof(Nickname)); Raise(nameof(MainLabel)); Raise(nameof(SecondaryText)); Raise(nameof(SecondaryVisibility)); Raise(nameof(Tooltip));
-        }
-    }
+    protected override SessionInfo? Session => Info;
+    protected override string? Title => Info.Title;
+    public override string? NameableSessionId => Info.SessionId;
+    public override string? ProjectFolder => Info.ProjectDir;
 
-    /// <summary>Updated in place by the 10-second refresh, so the badge clears soon after a session closes.</summary>
+    /// <summary>Updated in place by the 10-second refresh, so it's right soon after a session closes.</summary>
     public bool IsRunning
     {
         get => _isRunning;
@@ -399,47 +383,23 @@ public sealed class RecentRow : Observable, INameableRow, IProjectRow, ISearchab
         {
             if (_isRunning == value) return;
             _isRunning = value;
-            Raise(nameof(IsRunning));
-            Raise(nameof(RunningVisibility));
-            Raise(nameof(Tooltip));
+            Raise(string.Empty);
         }
     }
 
     public bool IsChecked { get => _isChecked; set => Set(ref _isChecked, value); }
 
-    public RowSearch Search { get; } = new();
-    public bool IsSearchMatch => Search.IsMatch;
-    public string? SearchSessionId => Info.SessionId;
-    public string? TranscriptPath => Info.FilePath;
-    public IEnumerable<SearchField> SearchFields() =>
-        SearchFieldsFor.Session(MainLabel, SecondaryText, Nickname, Info.Title, Info.ProjectDir, Info.GitBranch, Git);
-    public void ShowSearch(SearchQuery? query, SearchMatch match, bool inConversations)
-    {
-        if (Search.Apply(query, match, inConversations)) Raise(nameof(IsSearchMatch));
-    }
-
-    public string FolderName => Fmt.FolderName(Info.ProjectDir);
-    /// <summary>Set off the UI thread via <see cref="Services.FolderProbe"/>.</summary>
-    public bool FolderMissing { get; init; }
-    public Visibility MissingVisibility => FolderMissing ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility RunningVisibility => IsRunning ? Visibility.Visible : Visibility.Collapsed;
-    public string MainLabel => Fmt.MainLabel(Nickname, Info.Title, Info.ProjectDir);
-    public string SecondaryText => Fmt.SecondaryText(Nickname, Info.Title, Info.ProjectDir);
-    public Visibility SecondaryVisibility => SecondaryText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public string Summary => Fmt.Trim(Info.LastPrompt ?? Info.FirstPrompt, 160);
-    public string WhenText => Fmt.When(Info.LastActive);
-    public string ShortId => Fmt.ShortId(Info.SessionId);
-    public bool CanOpen => Info.ProjectDir != null;
-    // Tools button and "uncommitted changes" badge (IProjectRow).
-    public GitBadge Git { get; } = new();
-    public string? ProjectFolder => Info.ProjectDir;
-    public bool CanUseTools => ProjectRow.CanUseTools(this);
-    public string ToolsTooltip => ProjectRow.ToolsTooltip(this);
-    public string OpenTooltip => CanOpen ? "Open this session in a new window" : "Can't open: the session's folder isn't known";
-    public LaunchItem? ToLaunchItem() => CanOpen ? new LaunchItem(Info.ProjectDir!, Info.SessionId, FolderName, Nickname) : null;
+    public override Visibility TickVisibility => Visibility.Visible;
+    public override string Summary => Fmt.Trim(PromptText.Shown(Info.LastPrompt ?? Info.FirstPrompt), 200);
+    public override string StatusText => IsRunning ? "running" : "closed";
+    public override string StatusDetail => Fmt.When(Info.LastActive);
+    public override Brush StatusBrush => Brushes2.Other;
+    public override bool CanOpen => Info.ProjectDir != null;
+    public override string OpenTooltip => CanOpen ? "Open this session in a new window" : "Can't open: the session's folder isn't known";
+    public override LaunchItem? ToLaunchItem() => CanOpen ? new LaunchItem(Info.ProjectDir!, Info.SessionId, FolderName, Nickname) : null;
     public bool IsToday => Info.LastActive.ToLocalTime().Date == DateTime.Today;
 
-    public string Tooltip
+    public override string Tooltip
     {
         get
         {
@@ -450,7 +410,7 @@ public sealed class RecentRow : Observable, INameableRow, IProjectRow, ISearchab
             if (Info.LastPrompt != null && Info.LastPrompt != Info.FirstPrompt) lines.Add("Last message: " + Fmt.Trim(Info.LastPrompt, 300));
             if (Info.ContinuedIn != null) lines.Add("Continued in session " + Info.ContinuedIn);
             if (IsRunning) lines.Add("Currently running.");
-            if (FolderMissing) lines.Add("Folder no longer exists; will be skipped on reopen.");
+            if (FolderMissing) lines.Add("Folder no longer exists, so it can't be opened.");
             return string.Join("\n", lines);
         }
     }

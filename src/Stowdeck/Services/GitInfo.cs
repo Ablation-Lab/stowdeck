@@ -228,8 +228,8 @@ public sealed record GitState(
     public bool Unpushed => Ahead > 0 || NoUpstream;
     public bool HasWork => Uncommitted || Unpushed;
 
-    /// <summary>The badge's own text.</summary>
-    public string BadgeText => Uncommitted ? "uncommitted changes" : "unpushed commits";
+    /// <summary>What the lists say under the folder: everything that's true.</summary>
+    public string BadgeText => Uncommitted && Unpushed ? "± uncommitted, unpushed" : Uncommitted ? "± uncommitted" : Unpushed ? "± unpushed" : "";
 
     /// <summary>The hover text: counts, a few file names and the push state.</summary>
     public string Describe()

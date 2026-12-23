@@ -20,7 +20,7 @@
     <SolidColorBrush x:Key="SearchHitText" Color="#1B1C1F"/>   <!-- text on the search highlight -->
     <SolidColorBrush x:Key="StatusWorking" Color="#E5B567"/>   <!-- Current tab: working -->
     <SolidColorBrush x:Key="StatusWaiting" Color="#7AA7E0"/>   <!-- needs input; agents on Terminals -->
-    <SolidColorBrush x:Key="StatusIdle" Color="#7FB685"/>      <!-- idle -->
+    <SolidColorBrush x:Key="StatusIdle" Color="#9CA1AA"/>      <!-- idle: a hollow ring -->
     <SolidColorBrush x:Key="StatusOther" Color="#9CA1AA"/>     <!-- other states -->
     <SolidColorBrush x:Key="StatusUnmatched" Color="#E88787"/> <!-- unmatched -->
 </ResourceDictionary>

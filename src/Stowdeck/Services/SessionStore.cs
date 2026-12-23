@@ -145,6 +145,7 @@ public sealed class SessionStore
         private readonly List<string> _cwds = new();
         private string? _firstPrompt, _lastPrompt, _aiTitle, _customTitle, _agentName, _continuedIn, _gitBranch;
         private DateTimeOffset? _firstTs, _lastTs;
+        private ModelInfo? _model;
         private bool _hasConversation;
 
         public ParseState(string path) => _path = path;
@@ -155,6 +156,7 @@ public sealed class SessionStore
             _cwds.Clear();
             _firstPrompt = _lastPrompt = _aiTitle = _customTitle = _agentName = _continuedIn = _gitBranch = null;
             _firstTs = _lastTs = null;
+            _model = null;
             _hasConversation = false;
         }
 
@@ -188,6 +190,7 @@ public sealed class SessionStore
                     // has the latest activity, last-prompt and ai-title (Claude re-emits those constantly).
                     // Everything appended later is still read in full.
                     ReadLines(fs, 0, HeadBytes, carry, skipPartialFirst: false);
+                    _model = null; // the head's replies are old: only one in the tail can be the latest
                     _offset = ReadLines(fs, len - TailBytes, len, carry, skipPartialFirst: true);
                 }
                 else
@@ -305,6 +308,7 @@ public sealed class SessionStore
                             _firstTs ??= t;
                             if (_lastTs == null || t > _lastTs) _lastTs = t;
                         }
+                        if (type == "assistant" && ReadModel(root) is { } model) _model = model;
                         if (type == "user" && ExtractUserText(root) is { } text)
                         {
                             _firstPrompt ??= text;
@@ -337,6 +341,23 @@ public sealed class SessionStore
 
         private static string? Str(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+        /// <summary>
+        /// The model, effort and context of a reply, or null for a subagent's (sidechain) or a synthetic one. The effort is
+        /// the level Claude Code recorded on the reply itself; a reply without one leaves it out.
+        /// </summary>
+        private static ModelInfo? ReadModel(JsonElement root)
+        {
+            if (True(root, "isSidechain")) return null;
+            if (!root.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object) return null;
+            long? context = null;
+            if (msg.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+                foreach (var part in new[] { "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens" })
+                    if (usage.TryGetProperty(part, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) && n >= 0)
+                        context = (context ?? 0) + n;
+            DateTimeOffset? at = DateTimeOffset.TryParse(Str(root, "timestamp"), out var t) ? t : null;
+            return ModelInfo.From(Str(msg, "model"), Str(root, "effort"), context, at);
+        }
 
         private static bool True(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
@@ -409,6 +430,7 @@ public sealed class SessionStore
                 Started = _firstTs,
                 ContinuedIn = _continuedIn,
                 GitBranch = _gitBranch,
+                Model = _model,
             };
         }
     }

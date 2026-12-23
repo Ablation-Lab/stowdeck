@@ -413,6 +413,30 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Session rows: one that needs you is tinted. A selected row has an outline too, so the two can be told apart. -->
+        <Style x:Key="RowItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="7,6" Margin="0,1">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding NeedsYou, FallbackValue=False}" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource Selected}"/>
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource Hover}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource Selected}"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Faint}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
       </ResourceDictionary>
     </Application.Resources>
 </Application>

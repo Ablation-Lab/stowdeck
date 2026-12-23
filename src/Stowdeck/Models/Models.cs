@@ -17,6 +17,8 @@ public sealed record SessionInfo
     public string? ContinuedIn { get; init; }
     /// <summary>The git branch the session was last on, as Claude Code recorded it (null outside a repository).</summary>
     public string? GitBranch { get; init; }
+    /// <summary>The model, effort and context of the latest reply (null when there's none in the part that was read).</summary>
+    public Services.ModelInfo? Model { get; init; }
 }
 
 public enum RunState { Working, Waiting, Idle, Other, Starting, Unmatched }
