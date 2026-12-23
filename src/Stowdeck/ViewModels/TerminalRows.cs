@@ -95,48 +95,7 @@ public sealed class TerminalRow : Observable, IOpenableRow
     }
 }
 
-/// <summary>A terminal entry in a snapshot (shown alongside the Claude sessions).</summary>
-public sealed class SnapshotTerminalRow : Observable, IProjectRow, IOpenableRow
-{
-    public required SnapshotTerminal Terminal { get; init; }
-    /// <summary>Set off the UI thread via <see cref="Services.FolderProbe"/>.</summary>
-    public bool FolderMissing { get; init; }
-
-    /// <summary>Cleaned of control and invisible characters (the file may have been edited), at most 80 characters.</summary>
-    public string MainLabel => NicknameStore.Clean(Terminal.Label) ?? "Terminal";
-    public string SecondaryText => Fmt.FolderName(Terminal.ProjectDir);
-    public Visibility MissingVisibility => FolderMissing ? Visibility.Visible : Visibility.Collapsed;
-    public string Summary => Terminal.CommandLine != null ? TerminalCommands.Pretty(Terminal.CommandLine) : (Terminal.Shell ?? "Shell") + " at the prompt";
-    public string Note => Fmt.Trim(Terminal.Note, 1000);
-    public Visibility NoteVisibility => string.IsNullOrWhiteSpace(Terminal.Note) ? Visibility.Collapsed : Visibility.Visible;
-    public bool CanOpen => !string.IsNullOrWhiteSpace(Terminal.ProjectDir);
-    public string? NameableSessionId => null;
-    public bool IsOpen => false;
-    public int? Pid => null;
-    public string ButtonText => "Open";
-    public bool CanPress => CanOpen;
-    public string ButtonTooltip => OpenTooltip;
-    /// <summary>Terminals open through their own confirmation, never as a plain launch.</summary>
-    public LaunchItem? ToLaunchItem() => null;
-    public GitBadge Git { get; } = new();
-    public string? ProjectFolder => Terminal.ProjectDir;
-    public string OpenTooltip => !CanOpen ? "Can't open: no folder recorded"
-        : Terminal.CommandLine == null ? "Open the shell in this folder"
-        : "Open a shell in this folder; you'll see the exact command before anything runs";
-
-    public string Tooltip => string.Join("\n", new[]
-    {
-        MainLabel + "  (terminal)",
-        Terminal.Agent != null ? "Agent: " + Terminal.Agent : null,
-        Terminal.Shell != null ? "Shell: " + Terminal.Shell : null,
-        string.IsNullOrWhiteSpace(Terminal.ProjectDir) ? "(folder unknown)" : Terminal.ProjectDir,
-        Terminal.FolderIsStartFolder == true ? "(the folder the shell started in; it may have moved on with cd)" : null,
-        Terminal.CommandLine != null ? "Command: " + Fmt.Trim(Terminal.CommandLine, 400) : "No command: reopens the shell only",
-        FolderMissing ? "Folder no longer exists; will be skipped on restore." : null,
-    }.Where(x => x != null));
-}
-
-/// <summary>A terminal in the Reopen confirmation: tick it to open, pick what it runs, see the exact command.</summary>
+/// <summary>A terminal in the confirmation before it's opened again: tick it to open, pick what it runs, see the exact command.</summary>
 public sealed class TerminalRunRow : Observable
 {
     private bool _isChecked;
@@ -193,7 +152,7 @@ public sealed class TerminalRunRow : Observable
         : $"\u26A0 This looks destructive: {_selected.Warning}. Tick it only if you mean to run it.";
     public Visibility WarningVisibility => _selected.Warning == null ? Visibility.Collapsed : Visibility.Visible;
     public string? ProblemText => Plan.StillRunning
-        ? "It's still running in a terminal now, so reopening it starts a second copy. Not ticked."
+        ? "It's still running in a terminal now, so opening it starts a second copy. Not ticked."
         : Plan.Problem == null ? null : "The saved command can't be re-run: " + Plan.Problem + ".";
     public Visibility ProblemVisibility => ProblemText == null ? Visibility.Collapsed : Visibility.Visible;
 

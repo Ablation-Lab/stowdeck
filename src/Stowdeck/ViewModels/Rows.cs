@@ -57,6 +57,14 @@ internal static class Fmt
         return local.ToString("d MMM HH:mm");
     }
 
+    /// <summary>When a snapshot was saved: "Today 00:10", "Yesterday 22:40", "Sun 13 Dec 23:06" (with the year once it's another one).</summary>
+    public static string SavedWhen(DateTimeOffset t)
+    {
+        var local = t.ToLocalTime();
+        if (local.Date == DateTime.Today || local.Date == DateTime.Today.AddDays(-1)) return When(t);
+        return local.ToString(local.Year == DateTime.Today.Year ? "ddd d MMM HH:mm" : "d MMM yyyy HH:mm");
+    }
+
     public static string Trim(string? s, int max)
     {
         if (string.IsNullOrEmpty(s)) return "";
@@ -261,7 +269,7 @@ public sealed class CurrentRow : SessionRow, IListRow
     {
         if (newer is not CurrentRow n) return;
         (_running, _info, _entry, _fileGone) = (n._running, n._info, n._entry, n._fileGone);
-        (GroupId, GroupName, Indent, GroupFolded, FolderMissing) = (n.GroupId, n.GroupName, n.Indent, n.GroupFolded, n.FolderMissing);
+        (GroupId, GroupName, Indent, GroupFolded, FolderMissing, CleanupWarning) = (n.GroupId, n.GroupName, n.Indent, n.GroupFolded, n.FolderMissing, n.CleanupWarning);
         Nickname = n.Nickname; // also refreshes every binding on this row
     }
 
@@ -447,82 +455,6 @@ public sealed class RecentRow : SessionRow
     }
 }
 
-public sealed class SnapshotListItem
-{
-    public required SnapshotFile File { get; init; }
-    public string Name => File.Snapshot?.Name ?? Path.GetFileName(File.Path);
-    public string Meta => File.Snapshot is { } s
-        ? $"{Fmt.When(s.CreatedAt)}  ·  {s.Sessions.Count} session{(s.Sessions.Count == 1 ? "" : "s")}" +
-          (s.ValidTerminals is { Count: > 0 } t ? $"  ·  {t.Count} terminal{(t.Count == 1 ? "" : "s")}" : "")
-        : File.Error ?? "";
-}
-
-public sealed class SnapshotSessionRow : Observable, INameableRow, IProjectRow, IOpenableRow
-{
-    private bool _isRunning;
-    private string? _liveNickname;
-    public required SnapshotSession Session { get; init; }
-
-    public string? NameableSessionId => SessionStore.IsValidSessionId(Session.SessionId) ? Session.SessionId : null;
-
-    /// <summary>The session's current nickname, else the one saved in the snapshot.</summary>
-    public string? Nickname
-    {
-        get => _liveNickname ?? NicknameStore.Clean(Session.Nickname);
-        set
-        {
-            _liveNickname = value;
-            Raise(nameof(Nickname)); Raise(nameof(MainLabel)); Raise(nameof(SecondaryText)); Raise(nameof(SecondaryVisibility)); Raise(nameof(Tooltip));
-        }
-    }
-
-    /// <summary>Updated in place by the 10-second refresh while the Snapshots tab is showing.</summary>
-    public bool IsRunning
-    {
-        get => _isRunning;
-        set
-        {
-            if (_isRunning == value) return;
-            _isRunning = value;
-            Raise(string.Empty);
-        }
-    }
-    public string FolderName => Fmt.FolderName(Session.ProjectDir);
-    /// <summary>Set off the UI thread via <see cref="Services.FolderProbe"/>.</summary>
-    public bool FolderMissing { get; init; }
-    public Visibility MissingVisibility => FolderMissing ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility RunningVisibility => IsRunning ? Visibility.Visible : Visibility.Collapsed;
-    public string MainLabel => Fmt.MainLabel(Nickname, Session.Title, Session.ProjectDir);
-    public string SecondaryText => Fmt.SecondaryText(Nickname, Session.Title, Session.ProjectDir);
-    public Visibility SecondaryVisibility => SecondaryText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public string Summary => Session.SessionId == null
-        ? "New session in this folder"
-        : Fmt.Trim(Session.Summary, 160); // the title is now the main label
-    public bool CanOpen => !string.IsNullOrWhiteSpace(Session.ProjectDir);
-    public bool IsOpen => IsRunning;
-    public int? Pid => null;
-    public string ButtonText => IsOpen ? "Show" : "Open";
-    public bool CanPress => IsOpen || CanOpen;
-    public string ButtonTooltip => IsOpen ? "Bring this session's window to the front" : OpenTooltip;
-    public GitBadge Git { get; } = new();
-    public string? ProjectFolder => Session.ProjectDir;
-    public string OpenTooltip => !CanOpen ? "Can't open: no folder recorded"
-        : Session.SessionId == null ? "Start a new Claude Code session in this folder (no session ID was saved)"
-        : "Open this session in a new window";
-    public LaunchItem? ToLaunchItem() => CanOpen
-        ? new LaunchItem(Session.ProjectDir, Services.SessionStore.IsValidSessionId(Session.SessionId) ? Session.SessionId : null, FolderName, Nickname)
-        : null;
-    public string Note => Session.Note ?? "";
-    public Visibility NoteVisibility => string.IsNullOrWhiteSpace(Session.Note) ? Visibility.Collapsed : Visibility.Visible;
-    public string Tooltip => string.Join("\n", new[]
-    {
-        Fmt.TooltipHeader(Nickname, Session.Title, Session.ProjectDir, Session.SessionId),
-        Session.SessionId != null ? null : "No session ID: restores as a fresh claude in this folder",
-        Session.LastActive is { } la ? "Last active: " + Fmt.When(la) : null,
-        FolderMissing ? "Folder no longer exists; will be skipped on restore." : null,
-    }.Where(x => x != null));
-}
-
 /// <summary>A candidate row in the Save Snapshot dialog.</summary>
 public sealed class SaveCandidate : Observable
 {
@@ -537,6 +469,11 @@ public sealed class SaveCandidate : Observable
     public bool IsRunning { get; init; }
     /// <summary>Set for a terminal session (saved to the snapshot's terminal list, not as a Claude session).</summary>
     public SnapshotTerminal? Terminal { get; init; }
+    /// <summary>The group it's in now, saved with it.</summary>
+    public SnapshotGroup? Group { get; init; }
+    public string GroupName => Group?.DisplayName ?? "";
+    public string GroupColour => Group?.Colour ?? "";
+    public Visibility GroupVisibility => Group == null ? Visibility.Collapsed : Visibility.Visible;
 
     public bool IsChecked { get => _isChecked; set => Set(ref _isChecked, value); }
     public string Note
@@ -560,7 +497,7 @@ public sealed class SaveCandidate : Observable
     public string Tooltip => Terminal != null
         ? Terminal.Label + "  (terminal)\n" + ProjectDir + (Terminal.FolderIsStartFolder == true ? "  (start folder)" : "") + "\n" +
           (Terminal.CommandLine != null
-              ? "Command: " + Fmt.Trim(Terminal.CommandLine, 400) + "\nReopening shows this command and asks before running it." +
+              ? "Command: " + Fmt.Trim(Terminal.CommandLine, 400) + "\nOpening it again shows this command and asks before running it." +
                 (TerminalCommands.MayContainSecret(Terminal.CommandLine) ? "\nIt looks like it contains a password or token, which would be stored in the snapshot file as plain text." : "")
               : "Shell only (nothing is re-run)")
         : Fmt.TooltipHeader(Nickname, Title, ProjectDir, SessionId) +

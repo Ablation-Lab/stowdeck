@@ -79,7 +79,9 @@ public sealed class GroupHeadingRow : Observable, IListRow
     public Visibility NeedsYouVisibility => !ShowsRows && NeedsYou > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility GroupVisibility => Id == null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility OpenVisibility => Id != null && CanOpen > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public string OpenText => $"Open {CanOpen} closed";
+    public string OpenText => OpenLabel(CanOpen, Closed);
+    /// <summary>"Open 2 closed", or just "Open 1" when some of the closed ones can't be.</summary>
+    public static string OpenLabel(int canOpen, int closed) => canOpen == closed ? $"Open {canOpen} closed" : $"Open {canOpen}";
     public bool CanSave => Id != null && Open + CanOpen > 0;
     public string AccessibleName => $"{(Id == null ? "" : "Group ")}{Name}, {CountText}{(ShowsRows ? "" : ", folded")}";
 }
@@ -144,7 +146,11 @@ public static class CurrentListing
 
     /// <summary>Everything the list is made from. Gathered, and the list built, off the UI thread.</summary>
     public sealed record Inputs(GroupData Groups, IReadOnlyList<RunningEntry> Running, Func<GroupSession, ClosedSession> Closed,
-        IReadOnlyList<TerminalSession> Terminals, Func<string?, string?> Nickname, Func<string?, bool> FolderExists);
+        IReadOnlyList<TerminalSession> Terminals, Func<string?, string?> Nickname, Func<string?, bool> FolderExists)
+    {
+        /// <summary>The clean-up warning for a transcript, if it's due one.</summary>
+        public Func<string, string?> Cleanup { get; init; } = _ => null;
+    }
 
     public static List<IListRow> Build(Inputs from)
     {
@@ -194,6 +200,7 @@ public static class CurrentListing
             foreach (var m in members)
             {
                 (m.GroupId, m.GroupName, m.GroupFolded, m.Indent) = (heading.Id, name, folded, GroupedIndent);
+                if (heading.Id != null && m is CurrentRow { Info.FilePath: { } file } c && (!c.IsOpen || c.Running!.State == RunState.Idle)) m.CleanupWarning = from.Cleanup(file);
                 rows.Add((IListRow)m);
             }
         }

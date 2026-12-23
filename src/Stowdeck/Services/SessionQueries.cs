@@ -36,11 +36,11 @@ public static class SessionQueries
     /// them would start a new conversation rather than resume one.
     /// </summary>
     public static (Snapshot Snapshot, List<string> Skipped) BuildSnapshot(
-        IEnumerable<RunningEntry> running, string name, string? note, DateTimeOffset now, Func<string, string?>? nickname = null)
+        IEnumerable<RunningEntry> running, string? name, string? note, DateTimeOffset now, Func<string, string?>? nickname = null, GroupData? groups = null)
     {
         var snap = new Snapshot
         {
-            Name = name,
+            Name = name ?? "",
             CreatedAt = now,
             Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
         };
@@ -61,9 +61,35 @@ public static class SessionQueries
                 Title = e.Info?.Title,
                 Summary = e.Info?.LastPrompt,
                 LastActive = e.LastActive,
+                Group = groups == null ? null : SnapshotGroup.From(GroupOf(groups, e)),
             });
         }
+        if (name == null) snap.Name = SuggestedSnapshotName(snap.Sessions.Select(s => s.Group).ToList(), now);
         return (snap, skipped);
+    }
+
+    /// <summary>The group an open session is in, or is about to join through a folder rule.</summary>
+    public static SessionGroup? GroupOf(GroupData groups, RunningEntry e) =>
+        e.Running.SessionId is not { } id ? null
+        : GroupRules.GroupOf(groups, id) ?? GroupRules.RuleFor(groups, new GroupMember(id, e.ProjectDir, null, e.Info?.Started ?? e.Running.StartedAt));
+
+    /// <summary>
+    /// A name for a snapshot from the groups of its entries (null: not in one): "Apps", "Apps and Research", or up to two
+    /// and how many entries are in neither ("Apps, Research and 7 more"). With no groups, the date.
+    /// </summary>
+    public static string SuggestedSnapshotName(IReadOnlyCollection<SnapshotGroup?> entries, DateTimeOffset now)
+    {
+        var groups = entries.Select(g => g?.Usable).OfType<SnapshotGroup>().GroupBy(g => g.Id).ToList(); // in the order they come
+        if (groups.Count == 0) return DefaultSnapshotName(now);
+        string Name(int take)
+        {
+            var names = groups.Take(take).Select(g => g.First().DisplayName).ToList();
+            int more = entries.Count - groups.Take(take).Sum(g => g.Count());
+            if (more > 0) return string.Join(", ", names) + $" and {more} more";
+            return string.Join(" and ", names);
+        }
+        var name = Name(2);
+        return name.Length <= NicknameStore.MaxLength ? name : Name(1);
     }
 
     public static string DefaultSnapshotName(DateTimeOffset now) => "Snapshot " + now.ToLocalTime().ToString("ddd d MMM HH:mm");

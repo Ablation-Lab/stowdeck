@@ -42,7 +42,6 @@ public partial class MainWindow : Window
     private Task? _currentRefresh;
     private bool _recentLoaded, _recentLoading, _launching;
     private CancellationTokenSource? _recentCts;
-    private int _snapshotDetailsVersion, _snapshotListVersion;
     private string _currentStatus = "", _recentStatus = "", _snapshotStatus = "";
     private DateTime _lastCurrentRefresh = DateTime.MinValue;
 
@@ -115,7 +114,10 @@ public partial class MainWindow : Window
         PanelRecent.Visibility = BarRecent.Visibility = rec ? Visibility.Visible : Visibility.Collapsed;
         PanelSnapshots.Visibility = BarSnapshots.Visibility = snap ? Visibility.Visible : Visibility.Collapsed;
         PanelTerminals.Visibility = BarTerminals.Visibility = term ? Visibility.Visible : Visibility.Collapsed;
-        SearchBar.Visibility = cur || rec ? Visibility.Visible : Visibility.Collapsed; // one search for both lists
+        SearchBar.Visibility = term ? Visibility.Collapsed : Visibility.Visible; // one search for the three lists
+        SearchConversationsBox.Visibility = snap ? Visibility.Collapsed : Visibility.Visible; // snapshots are searched by what's in their files
+        UpdateSearchHint();
+        ShowGroupState();
         if (term) _ = RefreshTerminalsAsync();
 
         if (cur) _ = RefreshCurrentAsync();
@@ -291,8 +293,7 @@ public partial class MainWindow : Window
     {
         foreach (var r in _currentItems.OfType<SessionRow>()) yield return r;
         foreach (var r in _recentRows) yield return r;
-        if (SnapshotSessions.ItemsSource is System.Collections.IEnumerable snap)
-            foreach (var r in snap.OfType<IProjectRow>()) yield return r;
+        foreach (var r in _snapshotRows) yield return r;
     }
 
     /// <summary>
@@ -458,8 +459,7 @@ public partial class MainWindow : Window
             var running = await ScanRunningIdsAsync();
             _runningIds = running;
             foreach (var row in _recentRows) row.IsRunning = running.Contains(row.Info.SessionId);
-            if (SnapshotSessions.ItemsSource is System.Collections.IEnumerable snapRows)
-                foreach (var row in snapRows.OfType<SnapshotSessionRow>()) row.IsRunning = row.Session.SessionId != null && running.Contains(row.Session.SessionId);
+            await RefreshSnapshotStateAsync(running);
             _lastCurrentRefresh = DateTime.UtcNow;
         }
         catch (Exception ex)
@@ -631,6 +631,7 @@ public partial class MainWindow : Window
                 Terminal = entry,
                 IsRunning = true,
                 IsChecked = r.IsChecked,
+                Group = GroupFor(r.GroupId),
             };
         }).ToList();
     }
@@ -764,11 +765,12 @@ public partial class MainWindow : Window
         var items = _recentRows.Where(r => r.IsChecked)
             .Select(r => new LaunchItem(r.Info.ProjectDir ?? "", r.Info.SessionId, r.FolderName, r.Nickname))
             .ToList();
-        await ReopenAsync(items, LaunchGuard.Reopen);
+        await ReopenAsync(items, LaunchGuard.OpenSelected);
     }
 
     private void SaveRecent_Click(object sender, RoutedEventArgs e)
     {
+        var data = _groups.Current;
         var candidates = _recentRows.Where(r => r.IsChecked && r.Info.ProjectDir != null).Select(r => new SaveCandidate
         {
             SessionId = r.Info.SessionId,
@@ -779,174 +781,9 @@ public partial class MainWindow : Window
             LastActive = r.Info.LastActive,
             IsRunning = r.IsRunning,
             IsChecked = true,
+            Group = SnapshotGroup.From(GroupRules.GroupOf(data, r.Info.SessionId)),
         }).ToList();
         ShowSaveDialog(candidates);
-    }
-
-    // ============================================================ snapshots
-
-    private async Task LoadSnapshotsAsync(string? selectPath = null, bool refreshRunning = false)
-    {
-        selectPath ??= (SnapshotList.SelectedItem as SnapshotListItem)?.File.Path;
-        int version = ++_snapshotListVersion;
-        List<SnapshotFile> files;
-        bool failed = false;
-        // Off the UI thread: reads and parses every snapshot file (the folder may be slow or on a network drive).
-        try { files = await Task.Run(() => _snapshots.List()); }
-        catch (Exception ex)
-        {
-            App.Log(ex);
-            files = new();
-            failed = true;
-            _snapshotStatus = "Could not read snapshots: " + ex.Message;
-        }
-        if (version != _snapshotListVersion) return; // a newer load has started
-        var items = files.Select(f => new SnapshotListItem { File = f }).ToList();
-        SnapshotList.ItemsSource = items;
-        SnapshotsEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SnapshotList.SelectedItem = items.FirstOrDefault(i => string.Equals(i.File.Path, selectPath, StringComparison.OrdinalIgnoreCase))
-                                    ?? items.FirstOrDefault();
-        if (!failed)
-        {
-            _snapshotStatus = $"{items.Count} snapshot{(items.Count == 1 ? "" : "s")}";
-            UpdateNotes(files);
-        }
-        UpdateStatus();
-
-        if (refreshRunning)
-        {
-            try { _runningIds = await ScanRunningIdsAsync(); }
-            catch (Exception ex) { App.Log(ex); }
-        }
-        await ShowSnapshotDetailsAsync();
-    }
-
-    private async void SnapshotList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e) =>
-        await ShowSnapshotDetailsAsync();
-
-    private async Task ShowSnapshotDetailsAsync()
-    {
-        using var noLaunches = LaunchGuard.Background();
-        int version = ++_snapshotDetailsVersion;
-        var item = SnapshotList.SelectedItem as SnapshotListItem;
-        var snap = item?.File.Snapshot;
-        RenameButton.IsEnabled = snap != null;
-        DeleteButton.IsEnabled = item != null;
-        RestoreButton.IsEnabled = snap != null && (snap.Sessions.Count > 0 || TerminalEntries(snap).Count > 0);
-
-        SnapshotNote.Text = snap?.Note ?? "";
-        SnapshotNote.Visibility = string.IsNullOrWhiteSpace(snap?.Note) ? Visibility.Collapsed : Visibility.Visible;
-
-        if (item == null || snap == null)
-        {
-            SnapshotTitle.Text = item == null ? " " : Path.GetFileName(item.File.Path);
-            SnapshotMeta.Text = item?.File.Error ?? " ";
-            SnapshotSessions.ItemsSource = null;
-            return;
-        }
-
-        SnapshotTitle.Text = snap.Name;
-        var terminals = TerminalEntries(snap);
-        var baseMeta = $"Saved {Fmt.When(snap.CreatedAt)} · {snap.Sessions.Count} session{(snap.Sessions.Count == 1 ? "" : "s")}" +
-                       (terminals.Count > 0 ? $" · {terminals.Count} terminal{(terminals.Count == 1 ? "" : "s")}" : "");
-        SnapshotMeta.Text = baseMeta;
-        var running = _runningIds;
-        var sessions = snap.Sessions.ToList();
-        // Folder checks can block on unreachable network paths: do them off the UI thread.
-        var (rows, terminalRows) = await Task.Run(() => (sessions.Select(s => new SnapshotSessionRow
-        {
-            Session = s,
-            FolderMissing = !FolderProbe.Exists(s.ProjectDir),
-            IsRunning = s.SessionId != null && running.Contains(s.SessionId),
-            Nickname = _names.Get(s.SessionId), // null: falls back to the name saved with the snapshot
-        }).ToList(), terminals.Select(t => new SnapshotTerminalRow { Terminal = t, FolderMissing = !FolderProbe.Exists(t.ProjectDir) }).ToList()));
-        if (version != _snapshotDetailsVersion) return; // selection changed meanwhile
-
-        int missing = rows.Count(r => r.FolderMissing) + terminalRows.Count(r => r.FolderMissing);
-        SnapshotMeta.Text = baseMeta + (missing > 0 ? $" · {missing} folder{(missing == 1 ? "" : "s")} missing" : "");
-        SnapshotSessions.ItemsSource = rows.Cast<object>().Concat(terminalRows).ToList();
-        UpdateGitBadges();
-    }
-
-    /// <summary>A snapshot's terminal entries (anything not marked "terminal" in a hand-edited file is ignored).</summary>
-    private static List<SnapshotTerminal> TerminalEntries(Snapshot snap) => snap.ValidTerminals;
-
-    private async void SaveSnapshot_Click(object sender, RoutedEventArgs e)
-    {
-        await RefreshCurrentAsync();
-        await SaveSnapshotFromCurrentAsync();
-    }
-
-    private async void RestoreSnapshot_Click(object sender, RoutedEventArgs e)
-    {
-        if ((SnapshotList.SelectedItem as SnapshotListItem)?.File.Snapshot is not { } snap) return;
-        if (_launching) { SetAllStatus("Still opening the previous sessions\u2026"); return; }
-        var items = snap.Sessions
-            .Where(s => !s.IsOtherKind) // never restore something else as a Claude session
-            .Select(s => new LaunchItem(s.ProjectDir ?? "", SessionStore.IsValidSessionId(s.SessionId) ? s.SessionId : null,
-                                        Fmt.FolderName(s.ProjectDir), _names.Get(s.SessionId) ?? NicknameStore.Clean(s.Nickname)))
-            .ToList();
-        var terminals = TerminalEntries(snap);
-        if (terminals.Count > 0)
-        {
-            // Never re-run anything on Restore without listing it: every terminal and its exact command is shown,
-            // and only the ticked ones open.
-            var dlg = new TerminalRunWindow(PlansFor(terminals, await LiveTerminalsAsync()), items.Count, "Restore") { Owner = this };
-            if (dlg.ShowDialog() != true) return;
-            items.AddRange(dlg.Items);
-        }
-        await ReopenAsync(items, LaunchGuard.Restore);
-    }
-
-    private async void RenameSnapshot_Click(object sender, RoutedEventArgs e)
-    {
-        if (SnapshotList.SelectedItem is not SnapshotListItem { File.Snapshot: { } snap } item) return;
-        var dlg = new InputDialog("Rename snapshot", "New name:", snap.Name) { Owner = this };
-        if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.Value) || dlg.Value.Trim() == snap.Name) return;
-        string? path = null;
-        try
-        {
-            path = _snapshots.Rename(item.File, dlg.Value);
-        }
-        catch (Exception ex)
-        {
-            App.Log(ex);
-            Ask(Message.Note("Couldn't rename the snapshot", ex.Message));
-        }
-        await LoadSnapshotsAsync(path);
-    }
-
-    private async void DeleteSnapshot_Click(object sender, RoutedEventArgs e)
-    {
-        if (SnapshotList.SelectedItem is not SnapshotListItem item) return;
-        if (Ask(Message.Confirm($"Delete the snapshot “{item.Name}”?", "Its file goes to the Recycle Bin. The sessions in it aren't touched.", "Delete snapshot", safe: true)) != 0) return;
-        try
-        {
-            _snapshots.Delete(item.File);
-        }
-        catch (Exception ex)
-        {
-            App.Log(ex);
-            Ask(Message.Note("Couldn't delete the snapshot", ex.Message));
-        }
-        await LoadSnapshotsAsync();
-    }
-
-    private void OpenSnapshotFolder_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            using var action = LaunchGuard.UserAction(LaunchGuard.OpenSnapshotsFolder);
-            Directory.CreateDirectory(_snapshots.Dir);
-            // Full path: a bare "explorer.exe" is searched for in the app and current folders first.
-            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-            using var _ = LaunchGuard.Start(new ProcessStartInfo(explorer, Launcher.WinQuote(_snapshots.Dir)) { UseShellExecute = false },
-                "Explorer: snapshots folder");
-        }
-        catch (Exception ex)
-        {
-            App.Log(ex);
-        }
     }
 
     // ============================================================ save dialog
@@ -977,6 +814,7 @@ public partial class MainWindow : Window
         try
         {
             var recent = await Task.Run(() => _store.GetRecent(DateTimeOffset.Now - TimeSpan.FromHours(24)));
+            var data = _groups.Current;
             foreach (var info in recent)
             {
                 if (info.ProjectDir == null || !seen.Add(info.SessionId)) continue;
@@ -988,6 +826,7 @@ public partial class MainWindow : Window
                     Title = info.Title,
                     Summary = info.LastPrompt ?? info.FirstPrompt,
                     LastActive = info.LastActive,
+                    Group = SnapshotGroup.From(GroupRules.GroupOf(data, info.SessionId)),
                 });
             }
         }
@@ -999,14 +838,14 @@ public partial class MainWindow : Window
         ShowSaveDialog(candidates);
     }
 
-    private async void ShowSaveDialog(List<SaveCandidate> candidates, string? name = null)
+    private async void ShowSaveDialog(List<SaveCandidate> candidates)
     {
         if (candidates.Count == 0)
         {
             Ask(Message.Note("There are no sessions to save"));
             return;
         }
-        var dlg = new SaveSnapshotWindow(candidates, name) { Owner = this };
+        var dlg = new SaveSnapshotWindow(candidates) { Owner = this };
         if (dlg.ShowDialog() != true || dlg.Result == null) return;
         try
         {
@@ -1299,8 +1138,7 @@ public partial class MainWindow : Window
         bool Same(string? id) => string.Equals(id, sessionId, StringComparison.OrdinalIgnoreCase);
         foreach (var r in _currentItems.OfType<CurrentRow>().Where(r => Same(r.NameableSessionId))) r.Nickname = name;
         foreach (var r in _recentRows.Where(r => Same(r.NameableSessionId))) r.Nickname = name;
-        if (SnapshotSessions.ItemsSource is System.Collections.IEnumerable snapRows)
-            foreach (var r in snapRows.OfType<SnapshotSessionRow>().Where(r => Same(r.NameableSessionId))) r.Nickname = name;
+        foreach (var r in _snapshotRows.OfType<SnapshotSessionRow>().Where(r => Same(r.NameableSessionId))) r.Nickname = name;
         if (!_query.IsEmpty) EvaluateSearch(); // names are searchable
     }
 

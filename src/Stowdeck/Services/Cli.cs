@@ -301,7 +301,7 @@ public static class Cli
         var now = DateTimeOffset.Now;
         var running = SessionQueries.GetRunning(new RunningScanner(), new SessionStore());
         var names = new NicknameStore();
-        var (snap, skipped) = SessionQueries.BuildSnapshot(running, o.Name ?? SessionQueries.DefaultSnapshotName(now), o.Note, now, names.Get);
+        var (snap, skipped) = SessionQueries.BuildSnapshot(running, o.Name, o.Note, now, names.Get, new GroupStore().Current);
         if (snap.Sessions.Count == 0)
         {
             err.WriteLine("Stowdeck: no matched Claude Code sessions are running, so nothing was saved.");

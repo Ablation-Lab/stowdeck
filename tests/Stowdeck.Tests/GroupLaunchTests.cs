@@ -197,6 +197,42 @@ public sealed class GroupOpenTests : IDisposable
         w.Close();
     });
 
+    [SkippableFact]
+    public Task ASnapshotOpensOneGroupOrEverythingThatsClosed() => UiThread.Run(async () =>
+    {
+        Skip.If(Launcher.FindWindowsTerminal() == null, "Windows Terminal isn't installed.");
+        new AppSettings { OpenIn = OpenMode.WindowsTerminalTab }.Save();
+        var store = new SnapshotStore(Path.Combine(_dir, "snapshots"));
+        SnapshotGroup Group(string id, string name) => new() { Id = id, Name = name, Colour = "teal" };
+        store.Save(new Snapshot { Name = "S", CreatedAt = DateTimeOffset.Now, Sessions =
+        {
+            new() { SessionId = G(1), ProjectDir = Folder(1), Group = Group("aaaa0001", Hostile) }, new() { SessionId = G(2), ProjectDir = Folder(2), Group = Group("bbbb0002", "Research") },
+            new() { SessionId = G(3), ProjectDir = Folder(3), Group = Group("bbbb0002", "Research") }, new() { SessionId = G(4), ProjectDir = Folder(4) },
+            new() { SessionId = G(99), ProjectDir = Folder(1), Group = Group("bbbb0002", "Research") }, // its file has gone
+        } });
+        Run(3);
+        var w = await Open();
+        await w.LoadSnapshotsAsync(refreshRunning: true);
+        Assert.Contains("5 sessions in 2 groups: 1 open now, 3 closed, 1 can't be resumed.", w.SnapshotMeta.Text);
+        Assert.Equal(("Open 3 closed", true), ((string)w.RestoreButton.Content, w.RestoreButton.IsEnabled));
+        var research = w.SnapshotSessions.Items.OfType<SnapshotHeadingRow>().ElementAt(1);
+        await w.OpenFromSnapshotAsync(research.Rows, "this group");
+        var line = Visible(Assert.Single(_started).Psi);
+        Assert.Equal(LaunchGuard.OpenSnapshot, _started[0].Action);
+        Assert.Contains("-w stowdeck-g-bbbb0002 new-tab ", line);
+        Assert.Contains("--resume " + G(2), line);
+        Assert.DoesNotContain(G(3), line); // already open
+        Assert.DoesNotContain(G(99), line);
+        Assert.Equal("Open 2 closed", w.RestoreButton.Content); // the one just opened counts as open
+
+        _started.Clear();
+        await w.OpenFromSnapshotAsync(w.SnapshotSessions.Items.OfType<SnapshotRow>().ToList(), "this snapshot");
+        Assert.Equal(2, _started.Count); // its group's window, and one for the session outside groups
+        Assert.All(_started, x => Assert.DoesNotContain("calc", Visible(x.Psi), StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(("Nothing to open", false), ((string)w.RestoreButton.Content, w.RestoreButton.IsEnabled)); // one of them can't be
+        w.Close();
+    });
+
     /// <summary>The app's windows ask in Stowdeck's own box. Only start-up errors and a last resort use Windows'.</summary>
     [Fact]
     public void NoWindowUsesTheWindowsMessageBox()

@@ -95,6 +95,9 @@ public abstract class SessionRow : Observable, INameableRow, IProjectRow, ISearc
     public abstract string Summary { get; }
     /// <summary>Something you should know, shown instead of the last message ("Can't resume: its conversation file has gone").</summary>
     public virtual string? Problem => null;
+    /// <summary>Claude Code is about to delete the conversation (closed and idle sessions in groups).</summary>
+    public string? CleanupWarning { get; set; }
+    public Visibility CleanupVisibility => CleanupWarning == null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility ProblemVisibility => Problem == null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility SummaryVisibility => Problem == null ? Visibility.Visible : Visibility.Collapsed;
 

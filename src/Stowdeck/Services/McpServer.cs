@@ -285,7 +285,7 @@ public static class McpServer
                 new JsonObject
                 {
                     ["note"] = new JsonObject { ["type"] = "string", ["maxLength"] = MaxNoteChars, ["description"] = "Optional note, worded as the user said it." },
-                    ["name"] = new JsonObject { ["type"] = "string", ["maxLength"] = 80, ["description"] = "Optional snapshot name (default: \"Snapshot\" and the date and time)." },
+                    ["name"] = new JsonObject { ["type"] = "string", ["maxLength"] = 80, ["description"] = "Optional snapshot name (default: the names of the groups in it, or \"Snapshot\" and the date and time)." },
                 }, readOnly: false),
             Tool("open_app", "Open Stowdeck",
                 "Open the Stowdeck window on this PC (an open window comes to the front). Restoring snapshots and reopening several sessions is done there.",

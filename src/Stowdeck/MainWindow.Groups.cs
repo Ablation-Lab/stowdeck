@@ -32,7 +32,10 @@ public partial class MainWindow
         KeepGroupsInStep(open);
         var data = _groups.Current;
         var terminals = data.Groups.Any(g => g.Terminals.Count > 0) ? _terminalScanner.Scan() : new List<TerminalSession>();
-        return (CurrentListing.Build(new CurrentListing.Inputs(data, running, ClosedMember, terminals, _names.Get, FolderProbe.Exists)), running);
+        int days = data.Groups.Count > 0 ? CleanupNotice.ReadDays() : 0;
+        var inputs = new CurrentListing.Inputs(data, running, ClosedMember, terminals, _names.Get, FolderProbe.Exists)
+            { Cleanup = file => CleanupNotice.ForFile(file, days, DateTimeOffset.Now) };
+        return (CurrentListing.Build(inputs), running);
     }
 
     private CurrentListing.ClosedSession ClosedMember(GroupSession entry)
@@ -307,11 +310,11 @@ public partial class MainWindow
     private void SaveGroup_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        if (sender is FrameworkElement { DataContext: GroupHeadingRow { Id: { } id } h }) SaveGroup(id, h.Name);
+        if (sender is FrameworkElement { DataContext: GroupHeadingRow { Id: { } id } }) SaveGroup(id);
     }
 
-    /// <summary>Saves one group as a snapshot: its sessions (open and closed) and terminals, named after it.</summary>
-    private void SaveGroup(string id, string name)
+    /// <summary>Saves one group as a snapshot: its sessions (open and closed) and terminals. It's named after the group, like any snapshot of one group.</summary>
+    private void SaveGroup(string id)
     {
         var candidates = new List<SaveCandidate>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -320,19 +323,22 @@ public partial class MainWindow
             if (r is GroupTerminalRow t) candidates.Add(CandidateFor(t));
             else if (r is CurrentRow { FileGone: false, ProjectDir: not null } c && (c.Info == null || seen.Add(c.SessionId!)) && (c.IsOpen || c.CanOpen)) candidates.Add(CandidateFor(c, tick: true));
         }
-        ShowSaveDialog(candidates, name);
+        ShowSaveDialog(candidates);
     }
 
-    private static SaveCandidate CandidateFor(GroupTerminalRow t) => new()
+    private SaveCandidate CandidateFor(GroupTerminalRow t) => new()
     {
         ProjectDir = t.Saved.ProjectDir,
         Title = t.Saved.Label,
         Terminal = t.Saved,
         IsRunning = t.IsOpen,
         IsChecked = true,
+        Group = GroupFor(t.GroupId),
     };
 
-    private static SaveCandidate CandidateFor(CurrentRow row, bool tick) => new()
+    private SnapshotGroup? GroupFor(string? groupId) => SnapshotGroup.From(_groups.Current.Find(groupId));
+
+    private SaveCandidate CandidateFor(CurrentRow row, bool tick) => new()
     {
         SessionId = row.Info != null ? row.SessionId : null, // no transcript yet => it opens as a fresh session
         ProjectDir = row.ProjectDir!,
@@ -342,6 +348,7 @@ public partial class MainWindow
         LastActive = row.LastActive,
         IsRunning = row.IsOpen,
         IsChecked = tick,
+        Group = GroupFor(row.GroupId),
     };
 
     internal ContextMenu BuildGroupMenu(GroupHeadingRow h)

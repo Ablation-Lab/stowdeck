@@ -10,8 +10,8 @@ using Stowdeck.ViewModels;
 namespace Stowdeck;
 
 /// <summary>
-/// The search box above the Current and Recent lists. It filters both lists as you type, by name, folder, git
-/// branch and snapshot notes (every word must match, case-insensitively), and with "Search conversations" also by
+/// The search box above the Current, Recent and Snapshots lists. It filters them as you type: sessions by name, folder,
+/// group, git branch and snapshot notes, and snapshots by what's in them (every word must match, case-insensitively), and with "Search conversations" also by
 /// the conversation text, which is indexed in the background. The search stays (through refreshes, tab changes
 /// and window changes) until you clear it.
 /// </summary>
@@ -88,14 +88,10 @@ public partial class MainWindow
         SearchBox.Focus();
     }
 
-    /// <summary>Ctrl+F: to the search box (from Snapshots or Terminals it goes to Recent first).</summary>
+    /// <summary>Ctrl+F: to the search box, on every tab that has one.</summary>
     private void FocusSearch()
     {
-        if (TabCurrent.IsChecked != true && TabRecent.IsChecked != true)
-        {
-            TabRecent.IsChecked = true;
-            UpdateLayout(); // the search bar was hidden: it can't take focus until it has been laid out
-        }
+        if (TabTerminals.IsChecked == true) return; // that tab has no search box
         SearchBox.Focus();
         SearchBox.SelectAll();
     }
@@ -124,7 +120,7 @@ public partial class MainWindow
     {
         _searchDelay.Stop();
         ApplyQuery(); // the results for what's typed now
-        var list = TabCurrent.IsChecked == true ? CurrentList : RecentList;
+        var list = TabCurrent.IsChecked == true ? CurrentList : TabSnapshots.IsChecked == true ? SnapshotList : RecentList;
         if (list.Items.Count == 0) return false; // Items is the filtered view: only matching rows
         list.SelectedIndex = 0;
         list.ScrollIntoView(list.Items[0]);
@@ -166,8 +162,11 @@ public partial class MainWindow
             h.ShowSearch(query, query == null || rows.Any(r => r.IsSearchMatch) ||
                                 (rows.Count == 0 && SessionSearch.Match(query, new[] { new SearchField("Group", h.Name, true) }).IsMatch));
         }
+        SearchSnapshots();
         UpdateSearchUi();
     }
+
+    private void UpdateSearchHint() => SearchPlaceholder.Text = TabSnapshots.IsChecked == true ? "Search snapshots (Ctrl+F)" : "Search sessions (Ctrl+F)";
 
     /// <summary>After the Current or Recent list was refreshed: new and changed rows get the search too.</summary>
     private void SearchAfterRefresh()
@@ -296,6 +295,7 @@ public partial class MainWindow
     private string SearchStatus()
     {
         if (_query.IsEmpty) return "";
+        if (TabSnapshots.IsChecked == true) return $" · {SnapshotList.Items.Count} match{(SnapshotList.Items.Count == 1 ? "es" : "")}";
         IReadOnlyCollection<ISearchableRow>? rows = TabCurrent.IsChecked == true ? _currentItems.OfType<ISearchableRow>().ToList()
             : TabRecent.IsChecked == true ? _recentRows : null;
         if (rows == null || rows.Count == 0) return "";

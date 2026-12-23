@@ -126,7 +126,7 @@ public sealed class CurrentListingTests
         Assert.Null(gone.ToLaunchItem());
         Assert.Equal((null, "Open", false), (empty.Problem, empty.ButtonText, empty.CanPress)); // the file is there, but nothing was said in it
         Assert.Equal(("Open", true, true), (fine.ButtonText, fine.CanPress, fine.IsDimmed));
-        Assert.Equal(("3 closed", "Open 1 closed"), (heading.CountText, heading.OpenText)); // only what can be opened is counted
+        Assert.Equal(("3 closed", "Open 1"), (heading.CountText, heading.OpenText)); // only what can be opened is counted
         Assert.Equal(System.Windows.Visibility.Visible, heading.OpenVisibility);
         var none = (GroupHeadingRow)Build(d, new[] { Entry(3) }, _ => new(null, false))[0];
         Assert.Equal(System.Windows.Visibility.Collapsed, none.OpenVisibility);

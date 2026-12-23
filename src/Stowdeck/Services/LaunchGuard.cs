@@ -9,7 +9,7 @@ namespace Stowdeck.Services;
 /// The only way Stowdeck starts a process.
 ///
 /// - A launch is allowed only inside an explicit user action (<see cref="UserAction"/>), opened by the
-///   Open, Open group, New session and Open folder buttons (Snapshots tab and Settings) and the project tools in a
+///   Open, Open selected, Open snapshot, Open group, New session and Open folder buttons (Snapshots tab and Settings) and the project tools in a
 ///   row's menu. Background work (auto-refresh, session detection, the
 ///   tray, the command line) has no such scope, so any launch attempted from there is refused.
 /// - Shell execution is refused outright (no URIs, documents or verbs handed to the shell), the
@@ -21,8 +21,8 @@ namespace Stowdeck.Services;
 public static class LaunchGuard
 {
     public const string Open = "Open";
-    public const string Reopen = "Reopen";
-    public const string Restore = "Restore";
+    public const string OpenSelected = "Open selected";
+    public const string OpenSnapshot = "Open snapshot";
     /// <summary>"Open 2 closed" on a group's heading.</summary>
     public const string OpenGroup = "Open group";
     public const string OpenSnapshotsFolder = "Open snapshots folder";
@@ -40,7 +40,7 @@ public static class LaunchGuard
     public const string McpOpenSession = "MCP: open session";
     private static readonly HashSet<string> AllowedActions = new()
     {
-        Open, Reopen, Restore, OpenGroup, OpenSnapshotsFolder, OpenRepoFolder, NewSession,
+        Open, OpenSelected, OpenSnapshot, OpenGroup, OpenSnapshotsFolder, OpenRepoFolder, NewSession,
         OpenProjectFolder, OpenInVSCode, OpenGitHub, RemotionStudio, DevServer, OpenInBrowser, McpOpenApp, McpOpenSession,
     };
 
@@ -125,7 +125,7 @@ public static class LaunchGuard
     internal static string? Check(ProcessStartInfo psi)
     {
         if (CurrentActionSlot.Value == null)
-            return "not inside an explicit user action (Open, Open group, New session, a project tool, an Open folder button or an approved MCP open tool)";
+            return "not inside an explicit user action (Open, Open selected, Open snapshot, Open group, New session, a project tool, an Open folder button or an approved MCP open tool)";
         if (psi.UseShellExecute)
             return "shell execution is not allowed";
         if (string.IsNullOrWhiteSpace(psi.FileName) || !Path.IsPathFullyQualified(psi.FileName))

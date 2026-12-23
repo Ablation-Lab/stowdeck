@@ -178,24 +178,30 @@ public static class GroupRules
         a.Label == b.Label && a.Shell == b.Shell;
 
     /// <summary>
-    /// Pairs each grouped terminal with the running one it stands for (null: closed), each running one at most once. A
-    /// program or agent is matched as for snapshots (<see cref="TerminalCommands.IsStillRunning"/>). That never counts an
-    /// idle shell, so a grouped one is matched to an idle shell of the same kind in the same folder.
+    /// Pairs each saved terminal with the running one it stands for (null: closed), each running one at most once. A
+    /// program or agent is matched as before (<see cref="TerminalCommands.IsStillRunning"/>). That never counts an idle
+    /// shell, so a saved one is matched to an idle shell of the same kind in the same folder.
     /// </summary>
-    public static List<(SessionGroup Group, SnapshotTerminal Saved, T? Live)> MatchTerminals<T>(GroupData data, IEnumerable<T> live, Func<T, SnapshotTerminal> saved) where T : class
+    public static List<T?> MatchLive<T>(IEnumerable<SnapshotTerminal> saved, IEnumerable<T> live, Func<T, SnapshotTerminal> asSaved) where T : class
     {
-        var left = live.Select(l => (Live: l, As: saved(l))).ToList();
-        var result = new List<(SessionGroup, SnapshotTerminal, T?)>();
-        foreach (var group in data.InOrder)
-            foreach (var t in group.Terminals)
-            {
-                int i = left.FindIndex(l => SameTerminal(t, l.As)); // the exact one first
-                if (i < 0) i = left.FindIndex(l => TerminalCommands.IsStillRunning(t, new[] { l.As }));
-                if (i < 0 && t.CommandLine == null) i = left.FindIndex(l => l.As.CommandLine == null && l.As.Shell == t.Shell && FolderPath.Same(l.As.ProjectDir, t.ProjectDir));
-                result.Add((group, t, i < 0 ? null : left[i].Live));
-                if (i >= 0) left.RemoveAt(i);
-            }
+        var left = live.Select(l => (Live: l, As: asSaved(l))).ToList();
+        var result = new List<T?>();
+        foreach (var t in saved)
+        {
+            int i = left.FindIndex(l => SameTerminal(t, l.As)); // the exact one first
+            if (i < 0) i = left.FindIndex(l => TerminalCommands.IsStillRunning(t, new[] { l.As }));
+            if (i < 0 && t.CommandLine == null) i = left.FindIndex(l => l.As.CommandLine == null && l.As.Shell == t.Shell && FolderPath.Same(l.As.ProjectDir, t.ProjectDir));
+            result.Add(i < 0 ? null : left[i].Live);
+            if (i >= 0) left.RemoveAt(i);
+        }
         return result;
+    }
+
+    /// <summary>Every group's terminals in order, each with the running one it stands for.</summary>
+    public static List<(SessionGroup Group, SnapshotTerminal Saved, T? Live)> MatchTerminals<T>(GroupData data, IEnumerable<T> live, Func<T, SnapshotTerminal> asSaved) where T : class
+    {
+        var all = data.InOrder.SelectMany(g => g.Terminals.Select(t => (Group: g, Saved: t))).ToList();
+        return all.Zip(MatchLive(all.Select(a => a.Saved), live, asSaved), (a, l) => (a.Group, a.Saved, l)).ToList();
     }
 
     /// <summary>Puts terminals in a group, or takes them out (null). The same terminal is only ever in one group.</summary>
