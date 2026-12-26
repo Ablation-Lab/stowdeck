@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -140,7 +141,7 @@ public static class LaunchGuard
 
     public sealed record ToolResult(int ExitCode, string StdOut, bool TimedOut);
 
-    private static readonly HashSet<string> ReadOnlyGitCommands = new(StringComparer.Ordinal) { "rev-parse", "rev-list", "status" };
+    private static readonly HashSet<string> ReadOnlyGitCommands = new(StringComparer.Ordinal) { "rev-parse", "rev-list", "status", "check-attr" };
     /// <summary>git status only with these (machine-readable output; --no-optional-locks keeps it from writing the index).</summary>
     private static readonly HashSet<string> StatusArgs = new(StringComparer.Ordinal) { "--porcelain=v2", "--branch", "-z", "--ignore-submodules=all", "--untracked-files=normal" };
     private static readonly HashSet<string> GitSettingsPlaces = new(StringComparer.OrdinalIgnoreCase) { "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM" };
@@ -150,11 +151,12 @@ public static class LaunchGuard
 
     /// <summary>
     /// Runs a read-only git query for the version footer. It isn't a user-visible launch, so no user action is
-    /// needed, but it follows the same rules as every other process start: absolute path, no shell, a hidden
-    /// window, logged. Only <c>rev-parse</c>/<c>rev-list</c> with revision/path arguments, and <c>status</c> with
-    /// fixed machine-readable options (the "uncommitted changes" badge), are allowed. Optional locks are disabled so
+    /// needed, but it follows the same rules as every other process start: absolute path, no shell, no
+    /// window, logged. Only <c>rev-parse</c>/<c>rev-list</c> with revision/path arguments, and <c>status</c> and
+    /// <c>check-attr</c> with fixed options (the "uncommitted changes" badge), are allowed. Optional locks are disabled so
     /// git never writes to the repository, nothing is fetched, only a repository in this very folder is used, and the
-    /// process is ended on timeout. With <paramref name="logRoutine"/>
+    /// process is ended on timeout. Git can't start another program here (see <see cref="LoneProcess"/>): if it wanted
+    /// to, there's no answer. Git LFS's filter is left out for that reason (see <see cref="LfsFiles"/>). With <paramref name="logRoutine"/>
     /// false (the badge's repeated checks) only refusals, failures and timeouts are logged, so the log stays readable.
     /// Returns null if refused or if git couldn't be run (callers stay quiet).
     /// </summary>
@@ -170,21 +172,16 @@ public static class LaunchGuard
             return null;
         }
 
-        var psi = new ProcessStartInfo(gitExe)
+        if (RealGit(gitExe) is not { } git)
         {
-            UseShellExecute = false,
-            CreateNoWindow = true, // hidden: also keeps Windows from handing it a Terminal window
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            WorkingDirectory = repoDir,
-        };
-        foreach (var a in new[] { "--no-optional-locks", "--no-pager", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-C", repoDir, command }.Concat(args))
+            Log("FAILED", $"caller={where}  error=git.exe itself not found from {gitExe}");
+            return null;
+        }
+        var psi = new ProcessStartInfo(git) { WorkingDirectory = repoDir };
+        foreach (var a in new[] { "--no-optional-locks", "--no-pager", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit",
+                     "-c", "filter.lfs.clean=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false", "-C", repoDir, command }.Concat(args))
             psi.ArgumentList.Add(a);
-        // Of the variables Stowdeck was started with, only those that say where the user's own git settings are.
-        foreach (var v in psi.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase) && !GitSettingsPlaces.Contains(k)).ToList())
-            psi.Environment.Remove(v);
+        DropGitVariables(psi);
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         psi.Environment["GIT_NO_LAZY_FETCH"] = "1";
@@ -194,30 +191,67 @@ public static class LaunchGuard
         if (logRoutine) Log("TOOL", what);
         try
         {
-            using var p = Process.Start(psi);
-            if (p == null) { Log("FAILED", $"caller={where}  error=no process"); return null; }
-            p.StandardInput.Close();
-            var stdout = p.StandardOutput.ReadToEndAsync();
-            _ = p.StandardError.ReadToEndAsync(); // drain so git can't block on a full pipe
-            if (!p.WaitForExit((int)timeout.TotalMilliseconds))
+            var p = LoneProcess.Run(psi, timeout);
+            if (p.ExitCode is not { } exit)
             {
-                try { p.Kill(entireProcessTree: true); } catch { } // our own git child only
-                Log("TIMEOUT", $"caller={where}  pid={p.Id}  after={timeout.TotalSeconds:0.#}s");
+                Log("TIMEOUT", $"caller={where}  pid={p.ProcessId}  after={timeout.TotalSeconds:0.#}s  repo={repoDir}");
                 return new ToolResult(-1, "", TimedOut: true);
             }
-            p.WaitForExit();
-            // A child process that outlives git could hold its output open: don't wait on that forever.
-            if (!stdout.Wait(TimeSpan.FromSeconds(2)))
-            {
-                Log("TIMEOUT", $"caller={where}  pid={p.Id}  output not closed  repo={repoDir}");
-                return new ToolResult(-1, "", TimedOut: true);
-            }
-            if (logRoutine || p.ExitCode != 0) Log("TOOLDONE", $"caller={where}  pid={p.Id}  exit={p.ExitCode}  repo={repoDir}");
-            return new ToolResult(p.ExitCode, stdout.Result, TimedOut: false);
+            if (logRoutine || exit != 0) Log("TOOLDONE", $"caller={where}  pid={p.ProcessId}  exit={exit}  repo={repoDir}");
+            if (!p.WantedAnother) return new ToolResult(exit, p.StdOut, TimedOut: false);
+            Log("BLOCKED", $"caller={where}  pid={p.ProcessId}  repo={repoDir}  reason=git wanted to start another program");
+            return null;
         }
         catch (Exception ex)
         {
             Log("FAILED", $"caller={where}  error={ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Of the variables Stowdeck was started with, git gets only those that say where the user's own git settings are.</summary>
+    private static void DropGitVariables(ProcessStartInfo psi)
+    {
+        foreach (var v in psi.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase) && !GitSettingsPlaces.Contains(k)).ToList())
+            psi.Environment.Remove(v);
+    }
+
+    private static readonly ConcurrentDictionary<string, string> RealGits = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Git itself. The git.exe on the PATH is often a small program that starts it, which can't work where only one
+    /// program may run. So it's asked, once, where git's own programs are. That's in Windows' own folder, away from any project.
+    /// </summary>
+    internal static string? RealGit(string gitExe)
+    {
+        if (RealGits.TryGetValue(gitExe, out var known) && File.Exists(known)) return known;
+        try
+        {
+            var psi = new ProcessStartInfo(gitExe, "--exec-path")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true, // hidden: also keeps Windows from handing it a Terminal window
+                RedirectStandardOutput = true,
+                RedirectStandardInput = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                WorkingDirectory = Environment.SystemDirectory,
+            };
+            DropGitVariables(psi);
+            using var p = Process.Start(psi)!;
+            p.StandardInput.Close();
+            var output = p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(5000) || !output.Wait(1000))
+            {
+                try { p.Kill(entireProcessTree: true); } catch { } // our own git child only
+                return null;
+            }
+            var programs = Path.GetFullPath(output.Result.Trim()); // …\mingw64\libexec\git-core
+            var real = new[] { Path.Combine(programs, "..", "..", "bin", "git.exe"), Path.Combine(programs, "git.exe") }.Select(Path.GetFullPath).FirstOrDefault(File.Exists);
+            if (p.ExitCode != 0 || real == null) return null;
+            return RealGits[gitExe] = real;
+        }
+        catch (Exception)
+        {
             return null;
         }
     }
@@ -230,7 +264,10 @@ public static class LaunchGuard
         if (string.IsNullOrWhiteSpace(repoDir) || !Path.IsPathFullyQualified(repoDir))
             return "the repository must be a full path";
         if (!ReadOnlyGitCommands.Contains(command))
-            return "only read-only git queries (rev-parse, rev-list, status) are allowed";
+            return "only read-only git queries (rev-parse, rev-list, status, check-attr) are allowed";
+        if (command == "check-attr")
+            return args.Count > 3 && args.Take(3).SequenceEqual(new[] { "-z", "filter", "--" }) && args.Skip(3).All(a => a.Length > 0 && !Path.IsPathRooted(a) && !a.Split('/').Contains(".."))
+                ? null : "git check-attr only takes -z filter -- and files in the repository";
         if (command == "status")
             return args.All(StatusArgs.Contains) && args.Distinct().Count() == args.Count ? null : "git status only takes --porcelain=v2, --branch, -z, --ignore-submodules=all and --untracked-files=normal";
         bool pathspecs = false;

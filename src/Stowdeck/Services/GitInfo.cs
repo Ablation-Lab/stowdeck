@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -105,7 +107,7 @@ public static class GitRepo
     /// Why git status shouldn't run in this repository in the background, or null. Git follows a repository's own
     /// config, which can name commands to run (filters) and files elsewhere. So it only runs in a whole repository
     /// whose config is written the way git writes it and, in the sections git status uses, holds nothing but the
-    /// settings in <see cref="Allowed"/>. Any other simply gets no badge. Git LFS's standard filter is allowed.
+    /// settings in <see cref="Allowed"/>. Any other simply gets no badge. Git LFS's standard filter is allowed (and not used: see <see cref="LfsFiles"/>).
     /// </summary>
     internal static string? UnsafeForStatus(string root)
     {
@@ -294,7 +296,8 @@ public sealed record GitState(
     /// Parses <c>git status --porcelain=v2 --branch -z</c>. A branch without an upstream counts as unpushed only when the
     /// repository has a remote to push to and the branch has commits.
     /// </summary>
-    public static GitState Parse(string output, bool hasRemote, DateTime checkedAt)
+    /// <param name="unchanged">Files that git calls modified and that aren't (see <see cref="LfsFiles"/>).</param>
+    public static GitState Parse(string output, bool hasRemote, DateTime checkedAt, IReadOnlySet<string>? unchanged = null)
     {
         string? oid = null, head = null, upstream = null;
         int ahead = 0, behind = 0, staged = 0, modified = 0, untracked = 0, conflicts = 0;
@@ -332,9 +335,10 @@ public sealed record GitState(
                 {
                     var f = r.Split(' ', r[0] == '1' ? 9 : 10);
                     if (f.Length < (r[0] == '1' ? 9 : 10)) continue;
-                    if (f[1][0] != '.') staged++;
-                    if (f[1].Length > 1 && f[1][1] != '.') modified++;
-                    path = f[^1];
+                    bool isStaged = f[1][0] != '.', isModified = f[1].Length > 1 && f[1][1] != '.' && unchanged?.Contains(f[^1]) != true;
+                    if (isStaged) staged++;
+                    if (isModified) modified++;
+                    if (isStaged || isModified) path = f[^1];
                     if (r[0] == '2') i++; // a rename or copy is followed by its original path
                     break;
                 }
@@ -360,6 +364,79 @@ public sealed record GitState(
 }
 
 /// <summary>
+/// Whether files kept in Git LFS changed. What's committed of such a file is a few lines with its hash and size, and
+/// git compares it by starting git-lfs, which it can't here. So git status calls every one with another date
+/// modified, and those are compared here.
+/// </summary>
+internal static class LfsFiles
+{
+    /// <summary>The files in git status's output that git calls modified and that are as they were committed. Null if that couldn't be found out in time.</summary>
+    /// <param name="attributes">Runs git check-attr for these files; null if it failed.</param>
+    internal static IReadOnlySet<string>? Unchanged(string root, string output, Func<IReadOnlyList<string>, string?> attributes, TimeSpan timeout)
+    {
+        var began = Stopwatch.GetTimestamp();
+        var modified = Modified(output);
+        var same = new HashSet<string>(StringComparer.Ordinal);
+        var paths = modified.Keys.ToList();
+        for (int from = 0, to; from < paths.Count; from = to)
+        {
+            int length = paths[from].Length;
+            for (to = from + 1; to < paths.Count && (length += paths[to].Length + 3) < 20_000; to++) { } // a command line takes 32,000 letters
+            if (attributes(paths.GetRange(from, to - from)) is not { } said) return null;
+            var parts = said.Split('\0'); // path, "filter", value
+            for (int i = 0; i + 2 < parts.Length; i += 3)
+            {
+                if (parts[i + 2] != "lfs" || !modified.TryGetValue(parts[i], out var committed)) continue;
+                if (Pointer(Path.Combine(root, parts[i]), committed.Length, () => Stopwatch.GetElapsedTime(began) > timeout, out bool late) == committed) same.Add(parts[i]);
+                if (late) return null;
+            }
+        }
+        return same;
+    }
+
+    /// <summary>What git calls modified (its contents, not its kind), with the hash of what's committed or staged.</summary>
+    private static Dictionary<string, string> Modified(string output)
+    {
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        var records = output.Split('\0');
+        for (int i = 0; i < records.Length; i++)
+        {
+            bool renamed = records[i].StartsWith("2 ", StringComparison.Ordinal);
+            if (!renamed && !records[i].StartsWith("1 ", StringComparison.Ordinal)) continue;
+            var f = records[i].Split(' ', renamed ? 10 : 9); // 1 XY sub mH mI mW hH hI path
+            if (renamed) i++;
+            if (f.Length == (renamed ? 10 : 9) && f[1].Length == 2 && f[1][1] == 'M' && f[4] == f[5]) found[f[^1]] = f[7];
+        }
+        return found;
+    }
+
+    /// <summary>The hash git gives to what LFS commits for this file, or null.</summary>
+    private static string? Pointer(string file, int hashLength, Func<bool> isLate, out bool late)
+    {
+        late = false;
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
+            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer = new byte[1 << 20];
+            long size = 0;
+            for (int n; (n = stream.Read(buffer)) > 0; size += n)
+            {
+                sha.AppendData(buffer, 0, n);
+                if (late = isLate()) return null;
+            }
+            var pointer = $"version https://git-lfs.github.com/spec/v1\noid sha256:{Convert.ToHexStringLower(sha.GetHashAndReset())}\nsize {size}\n";
+            var blob = Encoding.ASCII.GetBytes($"blob {pointer.Length}\0{pointer}");
+            return Convert.ToHexStringLower(hashLength == 64 ? SHA256.HashData(blob) : SHA1.HashData(blob));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null; // as git said, then
+        }
+    }
+}
+
+/// <summary>
 /// The badge's background checks: git status per project folder, at most two at a time, each result kept for a minute
 /// (ten minutes when there's no result: not a repository, skipped as unsafe, timed out or failed).
 /// Nothing here ever runs on the UI thread, and a slow or failing repository just has no badge.
@@ -369,6 +446,7 @@ public sealed class GitStatusCache
     public static readonly TimeSpan Fresh = TimeSpan.FromSeconds(60);
     /// <summary>Not a repository, skipped, timed out or failed: looked at again only after this long.</summary>
     public static readonly TimeSpan RetryNoState = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
     private static readonly string[] StatusArgs = { "--porcelain=v2", "--branch", "-z", "--ignore-submodules=all", "--untracked-files=normal" };
 
     private sealed record Entry(GitState? State, DateTime CheckedAt);
@@ -435,9 +513,14 @@ public sealed class GitStatusCache
             return null;
         }
         if (!_gitLooked) { _git = LocalRepoUpdateSource.FindGit(); _gitLooked = true; }
-        if (_git == null) return null;
-        var result = LaunchGuard.RunReadOnlyGit(_git, root, "status", StatusArgs, TimeSpan.FromSeconds(10), logRoutine: false);
-        if (result is not { ExitCode: 0, TimedOut: false }) return null;
-        return GitState.Parse(result.StdOut, GitRepo.Remotes(root).Count > 0, DateTime.UtcNow);
+        if (_git is not { } git) return null;
+        string? Ask(string command, IReadOnlyList<string> args) =>
+            LaunchGuard.RunReadOnlyGit(git, root, command, args, Limit, logRoutine: false) is { ExitCode: 0, TimedOut: false } r ? r.StdOut : null;
+        if (Ask("status", StatusArgs) is not { } output) return null;
+        IReadOnlySet<string>? unchanged = null;
+        if (Directory.Exists(Path.Combine(GitRepo.GitDirs(root)!.Value.CommonDir, "lfs")) &&
+            (unchanged = LfsFiles.Unchanged(root, output, files => Ask("check-attr", new[] { "-z", "filter", "--" }.Concat(files).ToList()), Limit)) == null)
+            return null;
+        return GitState.Parse(output, GitRepo.Remotes(root).Count > 0, DateTime.UtcNow, unchanged);
     }
 }

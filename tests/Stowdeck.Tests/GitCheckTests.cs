@@ -65,6 +65,7 @@ public sealed class GitCheckTests : IDisposable
         File.WriteAllText(Path.Combine(dir, "a.txt"), "a\n");
         File.WriteAllText(Path.Combine(dir, "d", "b.txt"), "one\ntwo\nthree\nfour\n");
         File.WriteAllText(Path.Combine(dir, ".gitattributes"), "*.txt filter=x\n");
+        foreach (var file in new[] { "a.txt", "d/b.txt" }) File.SetLastWriteTimeUtc(Path.Combine(dir, file), DateTime.UtcNow.AddHours(-1)); // git looks into brand new files again
         if (commit) Commit(dir);
         return dir;
     }
@@ -83,6 +84,18 @@ public sealed class GitCheckTests : IDisposable
         File.WriteAllText(Path.Combine(dir, file), text);
         File.SetLastWriteTimeUtc(Path.Combine(dir, file), new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
     }
+
+    /// <summary>Adds this to the settings of your own that git has in the tests, until it's disposed of.</summary>
+    private Undo YourSettings(string text)
+    {
+        var before = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL")!;
+        var file = Path.Combine(_root, "yours");
+        File.WriteAllText(file, File.ReadAllText(before) + text);
+        Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", file);
+        return new Undo(() => Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", before));
+    }
+
+    private sealed record Undo(Action Do) : IDisposable { public void Dispose() => Do(); }
 
     /// <summary>The badge's hover text without the time.</summary>
     private static string Says(string folder)
@@ -154,9 +167,167 @@ public sealed class GitCheckTests : IDisposable
         Commit(repo);
         Change(repo, "a.bin", "cat\n"); // only its date
         Assert.Equal("Branch: main", Says(repo));
+        var kept = Directory.GetFiles(Path.Combine(repo, ".git", "lfs"), "*", SearchOption.AllDirectories);
         Change(repo, "a.bin", "dog\n");
         Assert.Equal("Uncommitted: 1 modified |   a.bin | Branch: main", Says(repo));
+        Assert.Equal(kept, Directory.GetFiles(Path.Combine(repo, ".git", "lfs"), "*", SearchOption.AllDirectories)); // no copy of it is made
     }
+
+    /// <summary>Files in Git LFS: the badge says what git says when it may start git-lfs.</summary>
+    [SkippableTheory]
+    [InlineData("sha1", false)]
+    [InlineData("sha256", false)]
+    [InlineData("sha1", true)]
+    public void GitLfsFilesAreComparedAsGitDoes(string hash, bool inYourOwnSettings)
+    {
+        Skip.If(GitExe == null, "git isn't installed");
+        var repo = Path.Combine(_root, "lfs files");
+        Directory.CreateDirectory(Path.Combine(repo, "sub dir"));
+        Git(repo, "init", "-q", "--object-format=" + hash);
+        const string settings = "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n";
+        using var own = inYourOwnSettings ? YourSettings(settings) : null;
+        if (!inYourOwnSettings) Configure(repo, settings);
+        try { Git(repo, "lfs", "version"); }
+        catch (Exception) { Skip.If(true, "Git LFS isn't installed"); }
+        File.WriteAllText(Path.Combine(repo, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n");
+        var names = Enumerable.Range(0, 300).Select(n => $"sub dir/a file with quite a long name, so that they don't all fit on one line, é{n}.bin").ToList();
+        foreach (var name in names) File.WriteAllText(Path.Combine(repo, name), name);
+        foreach (var name in new[] { "same.bin", "other.bin", "staged.bin", "moved.bin", "both.bin", "empty.bin" }) File.WriteAllText(Path.Combine(repo, name), name == "empty.bin" ? "" : "one " + name + new string('x', 200));
+        File.WriteAllText(Path.Combine(repo, "text.txt"), "cat\n");
+        Commit(repo);
+        void Agree()
+        {
+            // git's own answer, from a copy of its list of files: asking would write the new dates down
+            var says = Says(repo);
+            var index = Path.Combine(repo, ".git", "index");
+            File.Copy(index, index + ".kept", true);
+            var expected = GitState.Parse(Git(repo, "status", "--porcelain=v2", "--branch", "-z"), false, DateTime.UtcNow).Describe().Split("\nChecked at")[0].TrimStart('\n').Replace("\n", " | ");
+            File.Move(index + ".kept", index, true);
+            Assert.Equal(expected, says);
+        }
+        foreach (var name in names) Change(repo, name, name); // only their dates
+        Change(repo, "empty.bin", "");
+        Agree();
+        Assert.Equal("Branch: main", Says(repo));
+        Change(repo, "same.bin", "one same.bin" + new string('x', 200));
+        Change(repo, "other.bin", "two other.bin" + new string('x', 199));
+        Change(repo, "text.txt", "dog\n");
+        Change(repo, "staged.bin", "two");
+        Git(repo, "add", "staged.bin");
+        Change(repo, "staged.bin", "two"); // staged, and then only its date
+        Change(repo, "both.bin", "two");
+        Git(repo, "add", "both.bin");
+        Change(repo, "both.bin", "three");
+        Git(repo, "mv", "moved.bin", "sub dir/moved here.bin");
+        File.SetLastWriteTimeUtc(Path.Combine(repo, "sub dir", "moved here.bin"), new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        Agree();
+        Assert.StartsWith("Uncommitted: 3 staged, 3 modified |", Says(repo));
+        // taken out of LFS: git calls it modified until it's committed again
+        File.WriteAllText(Path.Combine(repo, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\nsame.bin !filter\n");
+        Agree();
+        Assert.StartsWith("Uncommitted: 3 staged, 5 modified |", Says(repo));
+    }
+
+    /// <summary>A file that git calls modified and that can't be read here, or not in time.</summary>
+    [Fact]
+    public void AnLfsFileThatCantBeComparedIsLeftAsGitSays()
+    {
+        Directory.CreateDirectory(_root);
+        const string output = "1 .M N... 100644 100644 100644 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa a.bin\0";
+        const string said = "a.bin\0filter\0lfs\0";
+        Assert.Empty(LfsFiles.Unchanged(_root, output, _ => said, TimeSpan.FromSeconds(10))!); // not there
+        File.WriteAllText(Path.Combine(_root, "a.bin"), "a");
+        Assert.Empty(LfsFiles.Unchanged(_root, output, _ => said, TimeSpan.FromSeconds(10))!); // another
+        Assert.Null(LfsFiles.Unchanged(_root, output, _ => said, TimeSpan.Zero)); // too late
+        Assert.Null(LfsFiles.Unchanged(_root, output, _ => null, TimeSpan.FromSeconds(10)));
+    }
+
+    // ------------------------------------------------------------------ git starts nothing
+
+    /// <summary>
+    /// Whatever the check of the settings lets through: git is run here without it, in a project that names a program.
+    /// Nothing starts, and there's no answer rather than one that may be wrong.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData("[filter \"x\"]\n\tclean = {0}\n")]
+    [InlineData("[filter \"x\"]\n\tclean = {0}\n\trequired = true\n")]
+    [InlineData("[filter \"x\"]\n\tprocess = {0}\n")]
+    [InlineData("[filter \"x\"]\n\tclean = git --version\n")]
+    public void GitCantStartAnotherProgram(string settings)
+    {
+        var repo = Repo("alone");
+        Configure(repo, settings.Replace("{0}", Program("alone")));
+        string[] args = { "--porcelain=v2", "-z" };
+        Assert.Equal("", LaunchGuard.RunReadOnlyGit(GitExe!, repo, "status", args, TimeSpan.FromSeconds(20))!.StdOut); // nothing to start
+        Change(repo);
+        Assert.Null(LaunchGuard.RunReadOnlyGit(GitExe!, repo, "status", args, TimeSpan.FromSeconds(20)));
+        Assert.Empty(Ran);
+    }
+
+    /// <summary>A filter in your own settings isn't started either: no badge while git would need it, and the usual one otherwise.</summary>
+    [SkippableFact]
+    public void AFilterOfYourOwnIsntStarted()
+    {
+        var repo = Repo("own");
+        using (YourSettings($"[filter \"x\"]\n\tclean = {Program("own")}\n"))
+        {
+            File.WriteAllText(Path.Combine(repo, "new.md"), "x");
+            Assert.Equal("Uncommitted: 1 untracked |   new.md | Branch: main", Says(repo));
+            Change(repo);
+            Assert.Equal("nothing", Says(repo));
+        }
+        Assert.Empty(Ran);
+    }
+
+    /// <summary>The git.exe on the PATH may be a small one that starts the real one.</summary>
+    [SkippableFact]
+    public void TheRealGitIsFound()
+    {
+        Skip.If(GitExe == null, "git isn't installed");
+        var real = LaunchGuard.RealGit(GitExe!);
+        Assert.NotNull(real);
+        Assert.Equal(real, LaunchGuard.RealGit(real!));
+        var small = Path.Combine(real!, "..", "..", "..", "cmd", "git.exe");
+        if (File.Exists(small)) Assert.Equal(real, LaunchGuard.RealGit(Path.GetFullPath(small)));
+        Assert.Null(LaunchGuard.RealGit(Path.Combine(_root, "git.exe")));
+    }
+
+    [Fact]
+    public void AProgramThatRunsAloneGetsItsArgumentsAndIsEndedInTime()
+    {
+        var shell = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        LoneProcess.Result Run(string script, int seconds) =>
+            LoneProcess.Run(new ProcessStartInfo(shell) { WorkingDirectory = _root, ArgumentList = { "/d", "/c", script } }, TimeSpan.FromSeconds(seconds));
+        var many = Run("(for /L %i in (1,1,9000) do @(echo output&echo errors 1>&2))& exit 7", 60);
+        Assert.Equal((7, 9000 * 8, false), (many.ExitCode, many.StdOut.Length, many.WantedAnother));
+        var began = Stopwatch.StartNew();
+        var slow = Run("for /L %i in (0,0,1) do @rem", 2);
+        Assert.Null(slow.ExitCode);
+        Assert.True(began.Elapsed < TimeSpan.FromSeconds(20));
+        Assert.Throws<ArgumentException>(() => { using var p = Process.GetProcessById(slow.ProcessId); if (p.HasExited) throw new ArgumentException(); });
+        Assert.True(Run("whoami.exe", 60).WantedAnother);
+    }
+
+    [Theory]
+    [InlineData("plain", "plain")]
+    [InlineData("", "\"\"")]
+    [InlineData("a b", "\"a b\"")]
+    [InlineData(@"C:\a b\", @"""C:\a b\\""")]
+    [InlineData(@"C:\a\", @"C:\a\")]
+    [InlineData("a\"b", @"""a\""b""")]
+    [InlineData(@"a\""b c", @"""a\\\""b c""")]
+    public void ArgumentsAreWrittenAsProgramsReadThem(string argument, string written) => Assert.Equal(written, LoneProcess.Quoted(argument));
+
+    [Theory]
+    [InlineData("-z", "filter", "--", "a b.bin")]
+    [InlineData("-z", "filter", "--")]
+    [InlineData("-z", "filter", "--", "../a")]
+    [InlineData("-z", "filter", "--", "C:/a")]
+    [InlineData("-z", "filter", "--", "//server/a")]
+    [InlineData("--stdin", "filter", "--", "a")]
+    [InlineData("-z", "--all", "--", "a")]
+    public void AttributesAreOnlyAskedForFilesInTheProject(params string[] args) =>
+        Assert.Equal(args[^1] == "a b.bin", LaunchGuard.CheckReadOnlyGit(@"C:\git.exe", @"C:\a", "check-attr", args) == null);
 
     [SkippableFact]
     public void TheUsualSettingsOfAProjectDontStopTheCheck()
@@ -293,8 +464,11 @@ public sealed class GitCheckTests : IDisposable
     /// <summary>The settings that are looked at are those that git uses, wherever the project keeps them.</summary>
     [SkippableTheory]
     [InlineData("commondir")]
+    [InlineData("commondir file")]
     [InlineData("spaces")]
+    [InlineData("space at the end")]
     [InlineData("bare")]
+    [InlineData("bare, from a folder in it")]
     [InlineData("worktree")]
     public void TheSettingsLookedAtAreTheOnesGitUses(string layout)
     {
@@ -313,7 +487,24 @@ public sealed class GitCheckTests : IDisposable
                 Directory.Move(git, Path.Combine(repo, " real"));
                 File.WriteAllText(git, "gitdir:  real\n");
                 break;
+            case "commondir file": // in the folder that .git leads to
+                var other = Repo("other");
+                Configure(other, filter);
+                Directory.Move(git, Path.Combine(repo, "real"));
+                File.WriteAllText(git, "gitdir: real\n");
+                File.WriteAllText(Path.Combine(repo, "real", "commondir"), "../../other/.git\u00a0\n");
+                Directory.Move(Path.Combine(other, ".git"), Path.Combine(other, ".git\u00a0"));
+                Directory.CreateDirectory(Path.Combine(other, ".git"));
+                break;
+            case "space at the end":
+                Directory.Move(git, Path.Combine(repo, "real"));
+                Git(_root, "clone", "-q", "--bare", Path.Combine(repo, "real"), Path.Combine(repo, "real\u00a0"));
+                File.AppendAllText(Path.Combine(repo, "real\u00a0", "config"), "[core]\n\tbare = false\n" + filter);
+                File.Copy(Path.Combine(repo, "real", "index"), Path.Combine(repo, "real\u00a0", "index"));
+                File.WriteAllText(git, "gitdir: real\u00a0\n");
+                break;
             case "bare":
+            case "bare, from a folder in it":
                 Git(repo, "config", "core.worktree", Slashes(repo));
                 Configure(repo, filter);
                 foreach (var entry in Directory.GetFileSystemEntries(git)) Directory.Move(entry, Path.Combine(repo, Path.GetFileName(entry)));
@@ -324,9 +515,11 @@ public sealed class GitCheckTests : IDisposable
                 break;
         }
         Change(repo);
-        var says = Says(repo);
+        var says = Says(layout == "bare, from a folder in it" ? Path.Combine(repo, "d") : repo);
         Assert.Empty(Ran);
         Assert.Equal("nothing", says);
+        Git(layout == "bare, from a folder in it" ? Path.Combine(repo, "d") : repo, "status"); // git by itself does run it
+        Assert.NotEmpty(Ran);
     }
 
     /// <summary>What a partly cloned repository doesn't have isn't fetched: not for the badge, nor for the version check.</summary>
