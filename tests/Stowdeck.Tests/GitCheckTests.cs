@@ -190,7 +190,7 @@ public sealed class GitCheckTests : IDisposable
         try { Git(repo, "lfs", "version"); }
         catch (Exception) { Skip.If(true, "Git LFS isn't installed"); }
         File.WriteAllText(Path.Combine(repo, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n");
-        var names = Enumerable.Range(0, 300).Select(n => $"sub dir/a file with quite a long name, so that they don't all fit on one line, é{n}.bin").ToList();
+        var names = Enumerable.Range(0, 300).Select(n => $"sub dir/a file with quite a long name, so that all of them together don't fit on one command line of Windows, é{n}.bin").ToList();
         foreach (var name in names) File.WriteAllText(Path.Combine(repo, name), name);
         foreach (var name in new[] { "same.bin", "other.bin", "staged.bin", "moved.bin", "both.bin", "empty.bin" }) File.WriteAllText(Path.Combine(repo, name), name == "empty.bin" ? "" : "one " + name + new string('x', 200));
         File.WriteAllText(Path.Combine(repo, "text.txt"), "cat\n");
@@ -214,7 +214,7 @@ public sealed class GitCheckTests : IDisposable
         Change(repo, "text.txt", "dog\n");
         Change(repo, "staged.bin", "two");
         Git(repo, "add", "staged.bin");
-        Change(repo, "staged.bin", "two"); // staged, and then only its date
+        File.SetLastWriteTimeUtc(Path.Combine(repo, "staged.bin"), new DateTime(2021, 1, 1, 0, 0, 0, DateTimeKind.Utc)); // staged, and then only its date
         Change(repo, "both.bin", "two");
         Git(repo, "add", "both.bin");
         Change(repo, "both.bin", "three");
@@ -288,7 +288,12 @@ public sealed class GitCheckTests : IDisposable
         Assert.NotNull(real);
         Assert.Equal(real, LaunchGuard.RealGit(real!));
         var small = Path.Combine(real!, "..", "..", "..", "cmd", "git.exe");
-        if (File.Exists(small)) Assert.Equal(real, LaunchGuard.RealGit(Path.GetFullPath(small)));
+        if (File.Exists(small))
+        {
+            small = Path.GetFullPath(small);
+            Assert.Equal(real, LaunchGuard.RealGit(small));
+            Assert.Equal(0, LaunchGuard.RunReadOnlyGit(small, Repo("small"), "status", new[] { "-z" }, TimeSpan.FromSeconds(20))?.ExitCode);
+        }
         Assert.Null(LaunchGuard.RealGit(Path.Combine(_root, "git.exe")));
     }
 

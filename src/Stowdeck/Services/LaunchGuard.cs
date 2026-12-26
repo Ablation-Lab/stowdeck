@@ -237,6 +237,7 @@ public static class LaunchGuard
                 WorkingDirectory = Environment.SystemDirectory,
             };
             DropGitVariables(psi);
+            Log("TOOL", $"exe={gitExe}  args=--exec-path  (where git itself is)");
             using var p = Process.Start(psi)!;
             p.StandardInput.Close();
             var output = p.StandardOutput.ReadToEndAsync();
