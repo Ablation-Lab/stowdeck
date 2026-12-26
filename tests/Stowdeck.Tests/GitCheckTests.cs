@@ -313,6 +313,44 @@ public sealed class GitCheckTests : IDisposable
         Assert.True(Run("whoami.exe", 60).WantedAnother);
     }
 
+    /// <summary>
+    /// Terminals that are opened during the checks may keep hold of what git writes into, for as long as they're open.
+    /// Every badge is there all the same, and the log speaks of no time that was up.
+    /// </summary>
+    [SkippableFact]
+    public void NoBadgeIsLostWhenTerminalsAreOpenedDuringTheChecks()
+    {
+        var folders = Enumerable.Range(0, 10).Select(n => Repo("project" + n)).ToList();
+        LaunchGuard.LogDirOverride = Path.Combine(_root, "logs");
+        try
+        {
+            for (int round = 0; round < 12; round++)
+            {
+                var cache = new GitStatusCache();
+                int back = 0;
+                using var all = new ManualResetEventSlim();
+                cache.Updated += _ => { if (Interlocked.Increment(ref back) == folders.Count) all.Set(); };
+                var opened = new List<Process>();
+                try
+                {
+                    var opening = Task.Run(() =>
+                    {
+                        using (LaunchGuard.UserAction(LaunchGuard.OpenSnapshot))
+                            for (int n = 0; n < 8; n++)
+                                opened.Add(LaunchGuard.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 60 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true }, "test")!);
+                    });
+                    cache.Request(folders);
+                    Assert.True(all.Wait(TimeSpan.FromSeconds(120)));
+                    opening.GetAwaiter().GetResult();
+                    Assert.Equal(folders, folders.Where(f => cache.Get(f) != null));
+                }
+                finally { foreach (var p in opened) { p.Kill(); p.Dispose(); } }
+            }
+            Assert.DoesNotContain("  TIMEOUT ", string.Concat(Directory.GetFiles(LaunchGuard.LogDir).Select(File.ReadAllText)));
+        }
+        finally { LaunchGuard.LogDirOverride = null; }
+    }
+
     [Theory]
     [InlineData("plain", "plain")]
     [InlineData("", "\"\"")]

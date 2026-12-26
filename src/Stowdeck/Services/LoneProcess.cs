@@ -31,25 +31,42 @@ internal static class LoneProcess
         BitConverter.GetBytes((long)news.DangerousGetHandle()).CopyTo(port, 8);
         if (news.IsInvalid || !SetInformationJobObject(job, 7, port, port.Length)) throw new Win32Exception();
 
-        using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
-        using var error = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable, PipeSize);
+        using var error = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable, PipeSize);
         using var nothing = File.OpenHandle("NUL", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Inheritable);
         using var process = Start(psi, job, nothing.DangerousGetHandle(), output.ClientSafePipeHandle.DangerousGetHandle(),
             error.ClientSafePipeHandle.DangerousGetHandle(), out int id);
         output.DisposeLocalCopyOfClientHandle();
         error.DisposeLocalCopyOfClientHandle();
 
-        var said = Task.Run(() => new StreamReader(output, new UTF8Encoding(false)).ReadToEnd());
-        var warned = Task.Run(() => error.CopyTo(Stream.Null)); // so it can't block on a full pipe
-        bool ended = WaitForSingleObject(process, (uint)timeout.TotalMilliseconds) == 0;
-        if (!ended) TerminateJobObject(job, 1); // our own child only
-        // nothing else has the other ends, so both finish now
-        if (!Task.WaitAll(new Task[] { said, warned }, TimeSpan.FromSeconds(5)) || !ended) return new Result(id, null, "", false);
+        // It's alone in its job, so when it has ended it has said everything: what's in the pipes then is the rest. The end of
+        // the pipes says nothing: a terminal that Stowdeck opened at the same moment may have been given them too, and keep them.
+        var said = new MemoryStream();
+        var buffer = new byte[64 * 1024];
+        long began = Stopwatch.GetTimestamp();
+        for (bool more = true; ;)
+        {
+            bool ended = WaitForSingleObject(process, more ? 0u : 10u) == 0; // asked before looking into the pipes
+            more = Take(output, buffer, said) | Take(error, buffer, Stream.Null);
+            if (ended && !more) break;
+            if (ended || Stopwatch.GetElapsedTime(began) < timeout) continue;
+            TerminateJobObject(job, 1); // our own child only
+            return new Result(id, null, "", false);
+        }
 
         if (!GetExitCodeProcess(process, out int exit)) throw new Win32Exception();
         bool refused = false;
         while (GetQueuedCompletionStatus(news, out uint message, out _, out _, 0)) refused |= message == ActiveProcessLimitReached;
-        return new Result(id, exit, said.Result, refused);
+        return new Result(id, exit, Encoding.UTF8.GetString(said.GetBuffer(), 0, (int)said.Length), refused);
+    }
+
+    /// <summary>Takes what's in the pipe now, without waiting for more. False if it's empty.</summary>
+    private static bool Take(AnonymousPipeServerStream pipe, byte[] buffer, Stream to)
+    {
+        if (!PeekNamedPipe(pipe.SafePipeHandle, 0, 0, 0, out int there, 0) || there == 0) return false; // false as well when it's empty and closed
+        int n = pipe.Read(buffer, 0, Math.Min(there, buffer.Length));
+        to.Write(buffer, 0, n);
+        return n > 0;
     }
 
     private static SafeProcessHandle Start(ProcessStartInfo psi, SafeFileHandle job, nint input, nint output, nint error, out int id)
@@ -103,6 +120,7 @@ internal static class LoneProcess
         return sb.Append('\\', slashes * 2).Append('"').ToString();
     }
 
+    private const int PipeSize = 1024 * 1024; // so that it seldom has to wait for us
     private const int ActiveProcessLimit = 0x8, DieOnUnhandledException = 0x400, KillOnJobClose = 0x2000;
     private const uint ActiveProcessLimitReached = 3; // JOB_OBJECT_MSG_ACTIVE_PROCESS_LIMIT
     private const int UseStdHandles = 0x100, DetachedProcess = 0x8, UnicodeEnvironment = 0x400, ExtendedStartupInfo = 0x80000;
@@ -133,6 +151,8 @@ internal static class LoneProcess
     private static extern SafeFileHandle CreateIoCompletionPort(nint file, nint port, nuint key, int threads);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetQueuedCompletionStatus(SafeFileHandle port, out uint message, out nuint key, out nint about, uint milliseconds);
+    [DllImport("kernel32.dll")]
+    private static extern bool PeekNamedPipe(SafePipeHandle pipe, nint buffer, int size, nint read, out int available, nint left);
     [DllImport("kernel32.dll")]
     private static extern bool TerminateJobObject(SafeFileHandle job, uint exitCode);
     [DllImport("kernel32.dll", SetLastError = true)]
