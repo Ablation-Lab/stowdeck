@@ -17,6 +17,11 @@ internal static class TestData
         Directory.CreateDirectory(Dir);
         AppPaths.DataDirOverride = Dir;
         Environment.SetEnvironmentVariable(AppPaths.DataDirVariable, Dir); // for the tests that start the real exe
+        // Git has settings of its own in the tests, not those of the PC.
+        var git = Path.Combine(Dir, "gitconfig");
+        File.WriteAllText(git, "[user]\n\tname = Test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n");
+        Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", git);
+        Environment.SetEnvironmentVariable("GIT_CONFIG_NOSYSTEM", "1");
         MessageWindow.InTests = m => throw new InvalidOperationException("a message box would have been shown: " + m.Heading);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { Directory.Delete(Dir, true); } catch { } };
     }

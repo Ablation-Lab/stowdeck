@@ -142,7 +142,8 @@ public static class LaunchGuard
 
     private static readonly HashSet<string> ReadOnlyGitCommands = new(StringComparer.Ordinal) { "rev-parse", "rev-list", "status" };
     /// <summary>git status only with these (machine-readable output; --no-optional-locks keeps it from writing the index).</summary>
-    private static readonly HashSet<string> StatusArgs = new(StringComparer.Ordinal) { "--porcelain=v2", "--branch", "-z", "--ignore-submodules=all" };
+    private static readonly HashSet<string> StatusArgs = new(StringComparer.Ordinal) { "--porcelain=v2", "--branch", "-z", "--ignore-submodules=all", "--untracked-files=normal" };
+    private static readonly HashSet<string> GitSettingsPlaces = new(StringComparer.OrdinalIgnoreCase) { "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM" };
     private static readonly System.Text.RegularExpressions.Regex GitRevisionArg = new(
         @"^(--count|--verify|--quiet|--short|HEAD|[0-9a-f]{7,64}|[0-9a-f]{7,64}\.\.HEAD)$");
     private static readonly System.Text.RegularExpressions.Regex GitPathspecArg = new(@"^[A-Za-z0-9_][A-Za-z0-9_./-]*$");
@@ -152,7 +153,8 @@ public static class LaunchGuard
     /// needed, but it follows the same rules as every other process start: absolute path, no shell, a hidden
     /// window, logged. Only <c>rev-parse</c>/<c>rev-list</c> with revision/path arguments, and <c>status</c> with
     /// fixed machine-readable options (the "uncommitted changes" badge), are allowed. Optional locks are disabled so
-    /// git never writes to the repository, and the process is ended on timeout. With <paramref name="logRoutine"/>
+    /// git never writes to the repository, nothing is fetched, only a repository in this very folder is used, and the
+    /// process is ended on timeout. With <paramref name="logRoutine"/>
     /// false (the badge's repeated checks) only refusals, failures and timeouts are logged, so the log stays readable.
     /// Returns null if refused or if git couldn't be run (callers stay quiet).
     /// </summary>
@@ -178,11 +180,16 @@ public static class LaunchGuard
             StandardOutputEncoding = Encoding.UTF8,
             WorkingDirectory = repoDir,
         };
-        foreach (var a in new[] { "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", repoDir, command }.Concat(args))
+        foreach (var a in new[] { "--no-optional-locks", "--no-pager", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-C", repoDir, command }.Concat(args))
             psi.ArgumentList.Add(a);
+        // Of the variables Stowdeck was started with, only those that say where the user's own git settings are.
+        foreach (var v in psi.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase) && !GitSettingsPlaces.Contains(k)).ToList())
+            psi.Environment.Remove(v);
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        foreach (var v in new[] { "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE" }) psi.Environment.Remove(v);
+        psi.Environment["GIT_NO_LAZY_FETCH"] = "1";
+        psi.Environment["GIT_ALLOW_PROTOCOL"] = "none";
+        psi.Environment["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(repoDir)) ?? repoDir;
 
         if (logRoutine) Log("TOOL", what);
         try
@@ -225,7 +232,7 @@ public static class LaunchGuard
         if (!ReadOnlyGitCommands.Contains(command))
             return "only read-only git queries (rev-parse, rev-list, status) are allowed";
         if (command == "status")
-            return args.All(StatusArgs.Contains) && args.Distinct().Count() == args.Count ? null : "git status only takes --porcelain=v2, --branch, -z and --ignore-submodules=all";
+            return args.All(StatusArgs.Contains) && args.Distinct().Count() == args.Count ? null : "git status only takes --porcelain=v2, --branch, -z, --ignore-submodules=all and --untracked-files=normal";
         bool pathspecs = false;
         foreach (var a in args)
         {
