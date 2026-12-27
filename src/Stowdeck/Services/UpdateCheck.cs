@@ -72,10 +72,14 @@ public sealed class LocalRepoUpdateSource : IUpdateSource
         catch { return null; }
     }
 
-    /// <summary>git.exe from fully qualified PATH entries, else the usual Git for Windows locations.</summary>
-    public static string? FindGit()
+    /// <summary>
+    /// git.exe from fully qualified PATH entries, else from the usual Git for Windows locations: the first one that can be
+    /// used here (see <see cref="LaunchGuard.RealGit"/>). Cygwin's and MSYS2's can't.
+    /// </summary>
+    public static string? FindGit() => Launcher.SearchPaths("git.exe").Concat(UsualGits()).FirstOrDefault(g => LaunchGuard.RealGit(g) != null);
+
+    private static IEnumerable<string> UsualGits()
     {
-        if (Launcher.SearchPath("git.exe") is { } onPath) return onPath;
         foreach (var root in new[]
                  {
                      Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
@@ -84,9 +88,8 @@ public sealed class LocalRepoUpdateSource : IUpdateSource
         {
             if (root.Length == 0) continue;
             var p = Path.Combine(root, "Git", "cmd", "git.exe");
-            if (File.Exists(p)) return p;
+            if (File.Exists(p)) yield return p;
         }
-        return null;
     }
 }
 

@@ -424,12 +424,16 @@ Hover over it for the details: how many files are staged, modified, untracked or
 
 The check runs `git status --porcelain=v2 --branch -z --ignore-submodules=all --untracked-files=normal` in the background, at most two at a time, and keeps each result for a minute, so the list never waits for it and it can lag a little behind your last commit. It runs with optional locks off, so it never changes your files or git's own records, with `core.fsmonitor` off, and with fetching off. Git can't start any other program while it checks: Windows allows it one process. So Git LFS doesn't run either, and Stowdeck compares the files that are kept in it by itself. Of the `GIT_…` variables Stowdeck was started with, git gets only those that say where your own settings are.
 
+Good to know:
+- New files always count, also in a project whose settings tell `git status` not to show them (`status.showUntrackedFiles`).
+- `git status` can look into a folder that the project names, also one on another computer. That happens with a folder inside the project that has a `.git` of its own, and with odd names in the project's own list of files. Nothing is started through it, and any `git status` in that project does the same.
+
 Some repositories aren't checked, and are looked at again only every ten minutes:
 - network folders, and repositories whose git folder (for a worktree, the one its `.git` file points to) isn't local;
 - repositories whose own config holds more than the usual settings. In the sections that `git status` uses (`core`, `diff`, `extensions`, `filter`, `lfs`) only settings on a fixed list are accepted, and of the filters only Git LFS's standard one. `include`/`includeIf`, `core.worktree`, `core.excludesFile`, `core.attributesFile` and object alternates aren't accepted either, nor is a config file that isn't written the way git writes it;
 - repositories that aren't whole, such as an empty `.git` folder. Skipped repositories are noted once per check in the launch log (`GITSKIP`);
 - a `.git` folder at a drive root or directly in your user folder (usually a dotfiles repository, not the project's);
-- a check that fails or takes more than 10 seconds;
+- a check that fails or takes more than 10 seconds. A partly cloned project (`git clone --filter`) can lose its badge this way: what isn't on this PC isn't fetched for it;
 - a check in which git wanted to start another program, such as a filter from your own git settings (`BLOCKED` in the launch log). That lasts until you commit, or until your own `git status` finds the files unchanged.
 
 ### Settings
@@ -711,7 +715,7 @@ To remove it: delete the entry from `claude_desktop_config.json`, or run `claude
 - Node-based installs (`node.exe … claude-code`) are matched through the registry only. They won't appear as *unmatched* when unregistered.
 - The Terminals tab has its own limits: see [What it can and can't see](#terminals-tab-other-agents-programs-and-shells).
 - Project tools: a Studio or dev server running as administrator, or a Studio whose working folder can't be read and whose Remotion isn't in the project's `node_modules`, isn't recognised as running. A dev server started without `npm run dev` (for example `npx vite`, `pnpm dev` or `yarn dev`) isn't either. **GitHub** recognises `github.com` remotes only, not GitHub Enterprise or other hosts.
-- Uncommitted and unpushed work needs Git for Windows (`git.exe` on `PATH` or in its usual install folder). Without it, nothing is shown.
+- Uncommitted and unpushed work needs Git for Windows (`git.exe` on `PATH` or in its usual install folder; Cygwin's and MSYS2's own are passed over). Without it, nothing is shown.
 - **Show** finds PowerShell (console) windows and Windows Terminal windows. It can't find a session in an editor's built-in terminal, a window hidden in the notification area, or one running as administrator.
 - `claude.exe` is found in `%USERPROFILE%\.local\bin`, then on `PATH`, then as npm's `claude.cmd`. If none of these exist, the windows run `claude` and rely on `PATH`.
 

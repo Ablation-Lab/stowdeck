@@ -101,21 +101,25 @@ public static class Launcher
     /// "." would resolve differently once the launched shell has changed into the project folder, letting a
     /// repository plant its own claude.cmd.
     /// </summary>
-    internal static string? SearchPath(string exe)
+    internal static string? SearchPath(string exe) => SearchPaths(exe).FirstOrDefault();
+
+    /// <summary>Every program of this name in the PATH's folders, in their order.</summary>
+    internal static IEnumerable<string> SearchPaths(string exe)
     {
         var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
         foreach (var raw in paths)
         {
+            string p;
             try
             {
                 var dir = Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'));
                 if (!Path.IsPathFullyQualified(dir)) continue;
-                var p = Path.GetFullPath(Path.Combine(dir, exe));
-                if (File.Exists(p)) return p;
+                p = Path.GetFullPath(Path.Combine(dir, exe));
+                if (!File.Exists(p)) continue;
             }
-            catch (Exception) { }
+            catch (Exception) { continue; }
+            yield return p;
         }
-        return null;
     }
 
     public static LaunchResult Launch(IReadOnlyList<LaunchItem> items, OpenMode mode = OpenMode.PowerShellWindow)

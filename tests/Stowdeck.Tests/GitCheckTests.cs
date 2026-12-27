@@ -228,6 +228,58 @@ public sealed class GitCheckTests : IDisposable
         Assert.StartsWith("Uncommitted: 3 staged, 5 modified |", Says(repo));
     }
 
+    /// <summary>Git LFS may keep its files somewhere else, or they may be gone: what's in the project is compared all the same.</summary>
+    [SkippableTheory]
+    [InlineData("elsewhere")]
+    [InlineData("elsewhere, cloned")]
+    [InlineData("deleted")]
+    public void GitLfsFilesAreComparedWhereverItKeepsThem(string store)
+    {
+        var elsewhere = Path.Combine(_root, "store");
+        using var own = YourSettings("[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n" +
+                                     (store == "deleted" ? "" : $"[lfs]\n\tstorage = {Slashes(elsewhere)}\n"));
+        var repo = Repo("stored", commit: false);
+        try { Git(repo, "lfs", "version"); }
+        catch (Exception) { Skip.If(true, "Git LFS isn't installed"); }
+        File.WriteAllText(Path.Combine(repo, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n");
+        File.WriteAllText(Path.Combine(repo, "a.bin"), "cat\n");
+        Commit(repo);
+        if (store == "elsewhere, cloned")
+        {
+            Git(_root, "clone", "-q", repo, "clone");
+            repo = Path.Combine(_root, "clone");
+            Assert.Equal("cat\n", File.ReadAllText(Path.Combine(repo, "a.bin")));
+        }
+        var here = Path.Combine(repo, ".git", "lfs");
+        if (store == "deleted") { Assert.True(Directory.Exists(here)); Directory.Move(here, elsewhere); }
+        Assert.False(Directory.Exists(Path.Combine(here, "objects")));
+        Change(repo, "a.bin", "cat\n"); // only its date
+        Assert.Equal("Branch: main", Says(repo));
+        Change(repo, "a.bin", "dog\n");
+        Assert.Equal("Uncommitted: 1 modified |   a.bin | Branch: main", Says(repo));
+    }
+
+    /// <summary>Only ordinary files are opened to be compared, and never through a link.</summary>
+    [SkippableFact]
+    public void AnLfsFileIsntComparedThroughALink()
+    {
+        var repo = Repo("links");
+        try { Git(repo, "lfs", "install", "--local"); }
+        catch (Exception) { Skip.If(true, "Git LFS isn't installed"); }
+        File.WriteAllText(Path.Combine(repo, ".gitattributes"), "*.txt filter=lfs\n");
+        File.WriteAllText(Path.Combine(repo, "d", "b.txt"), "cat\n");
+        Commit(repo);
+        const string said = "d/b.txt\0filter\0lfs\0";
+        var committed = Git(repo, "rev-parse", "HEAD:d/b.txt").Trim();
+        int Same(string mode) => LfsFiles.Unchanged(repo, $"1 .M N... {mode} {mode} {mode} {committed} {committed} d/b.txt\0", _ => said, TimeSpan.FromSeconds(10))!.Count;
+        Assert.Equal((1, 1, 0), (Same("100644"), Same("100755"), Same("120000")));
+        Directory.Move(Path.Combine(repo, "d"), Path.Combine(_root, "real"));
+        Link(Path.Combine(repo, "d"), Path.Combine(_root, "real"));
+        Assert.Equal("cat\n", File.ReadAllText(Path.Combine(repo, "d", "b.txt")));
+        Assert.Equal(0, Same("100644"));
+        Directory.Delete(Path.Combine(repo, "d")); // the link only
+    }
+
     /// <summary>A file that git calls modified and that can't be read here, or not in time.</summary>
     [Fact]
     public void AnLfsFileThatCantBeComparedIsLeftAsGitSays()
@@ -295,6 +347,24 @@ public sealed class GitCheckTests : IDisposable
             Assert.Equal(0, LaunchGuard.RunReadOnlyGit(small, Repo("small"), "status", new[] { "-z" }, TimeSpan.FromSeconds(20))?.ExitCode);
         }
         Assert.Null(LaunchGuard.RealGit(Path.Combine(_root, "git.exe")));
+    }
+
+    /// <summary>One that comes first in the PATH and can't be used here, such as Cygwin's, doesn't hide the next one.</summary>
+    [SkippableFact]
+    public void TheFirstGitThatCanBeUsedIsTaken()
+    {
+        Skip.If(GitExe == null, "git isn't installed");
+        Directory.CreateDirectory(_root);
+        var other = Path.Combine(_root, "git.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "whoami.exe"), other); // it knows nothing of --exec-path
+        var before = Environment.GetEnvironmentVariable("PATH");
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", _root + ";" + before);
+            Assert.Equal(other, Launcher.SearchPath("git.exe"));
+            Assert.Equal(GitExe, LocalRepoUpdateSource.FindGit());
+        }
+        finally { Environment.SetEnvironmentVariable("PATH", before); }
     }
 
     [Fact]
@@ -478,6 +548,12 @@ public sealed class GitCheckTests : IDisposable
         Assert.Equal("nothing", says);
     }
 
+    private static void Link(string link, string to)
+    {
+        using (var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{to}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!) p.WaitForExit();
+        Assert.True(Directory.Exists(link));
+    }
+
     /// <summary>Only a whole repository is checked, and never one further out instead.</summary>
     [SkippableTheory]
     [InlineData(false)]
@@ -492,14 +568,14 @@ public sealed class GitCheckTests : IDisposable
         if (throughALink)
         {
             var link = Path.Combine(_root, "link");
-            using (var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{inner}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!) p.WaitForExit();
-            Assert.True(Directory.Exists(link));
+            Link(link, inner);
             inner = link;
         }
         var says = Says(inner);
         // git is told as well to look no further
-        if (!throughALink) LaunchGuard.RunReadOnlyGit(GitExe!, inner, "status", new[] { "--porcelain=v2" }, TimeSpan.FromSeconds(20));
-        else Directory.Delete(inner); // the link only
+        if (!throughALink) Assert.Equal(128, LaunchGuard.RunReadOnlyGit(GitExe!, inner, "status", new[] { "--porcelain=v2" }, TimeSpan.FromSeconds(20))?.ExitCode);
+        Assert.Equal("it isn't a whole repository", GitRepo.UnsafeForStatus(inner));
+        if (throughALink) Directory.Delete(inner); // the link only
         Assert.Empty(Ran);
         Assert.Equal("nothing", says);
     }
@@ -560,10 +636,32 @@ public sealed class GitCheckTests : IDisposable
         Change(repo);
         var says = Says(layout == "bare, from a folder in it" ? Path.Combine(repo, "d") : repo);
         Assert.Empty(Ran);
+        // why it was left out: git isn't even asked
+        Assert.Equal(layout.StartsWith("bare") ? "it isn't a whole repository" : layout.StartsWith("space") || layout == "commondir file" ? "the git folder isn't local" : "it defines a filter", GitRepo.UnsafeForStatus(repo));
         Assert.Equal("nothing", says);
         Git(layout == "bare, from a folder in it" ? Path.Combine(repo, "d") : repo, "status"); // git by itself does run it
         Assert.NotEmpty(Ran);
     }
+
+    /// <summary>A folder that's a git folder itself, with files somewhere else, isn't a project: git is told so as well.</summary>
+    [SkippableFact]
+    public void AGitFolderByItselfIsntAsked()
+    {
+        var repo = Repo("itself");
+        var git = Path.Combine(repo, ".git");
+        Git(repo, "config", "core.worktree", Slashes(repo));
+        Assert.Equal(0, LaunchGuard.RunReadOnlyGit(GitExe!, repo, "status", new[] { "--porcelain=v2" }, TimeSpan.FromSeconds(20))?.ExitCode);
+        foreach (var entry in Directory.GetFileSystemEntries(git)) Directory.Move(entry, Path.Combine(repo, Path.GetFileName(entry)));
+        Assert.Equal(128, LaunchGuard.RunReadOnlyGit(GitExe!, repo, "status", new[] { "--porcelain=v2" }, TimeSpan.FromSeconds(20))?.ExitCode);
+    }
+
+    [Theory]
+    [InlineData("files", null)]
+    [InlineData("reftable", null)]
+    [InlineData("other", "extensions.refstorage is set")]
+    [InlineData("files://C:/elsewhere", "extensions.refstorage is set")]
+    public void BranchesAreOnlyKeptInAWayThatsKnown(string storage, string? why) =>
+        Assert.Equal(why, GitRepo.UnsafeConfig($"[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefStorage = {storage}\n"));
 
     /// <summary>What a partly cloned repository doesn't have isn't fetched: not for the badge, nor for the version check.</summary>
     [SkippableFact]
@@ -592,13 +690,14 @@ public sealed class GitCheckTests : IDisposable
                 File.WriteAllText(Path.Combine(partly, "longer.txt"), lines + "401\n");
                 Git(partly, "add", "longer.txt");
                 Watch();
-                Says(partly);
+                Assert.Equal("nothing", Says(partly));
+                Assert.NotNull(LaunchGuard.RunReadOnlyGit(GitExe!, partly, "status", new[] { "--porcelain=v2" }, TimeSpan.FromSeconds(20))); // it didn't even want to
             }
             else
             {
                 var first = Git(partly, "rev-parse", "HEAD~1").Trim();
                 Watch();
-                LaunchGuard.RunReadOnlyGit(GitExe!, partly, "rev-list", new[] { "--count", first + "..HEAD", "--", "d" }, TimeSpan.FromSeconds(20));
+                Assert.NotNull(LaunchGuard.RunReadOnlyGit(GitExe!, partly, "rev-list", new[] { "--count", first + "..HEAD", "--", "d" }, TimeSpan.FromSeconds(20)));
             }
             Assert.Empty(Ran);
         }

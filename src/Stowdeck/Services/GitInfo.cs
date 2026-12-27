@@ -387,14 +387,14 @@ internal static class LfsFiles
             for (int i = 0; i + 2 < parts.Length; i += 3)
             {
                 if (parts[i + 2] != "lfs" || !modified.TryGetValue(parts[i], out var committed)) continue;
-                if (Pointer(Path.Combine(root, parts[i]), committed.Length, () => Stopwatch.GetElapsedTime(began) > timeout, out bool late) == committed) same.Add(parts[i]);
+                if (Pointer(root, parts[i], committed.Length, () => Stopwatch.GetElapsedTime(began) > timeout, out bool late) == committed) same.Add(parts[i]);
                 if (late) return null;
             }
         }
         return same;
     }
 
-    /// <summary>What git calls modified (its contents, not its kind), with the hash of what's committed or staged.</summary>
+    /// <summary>The ordinary files that git calls modified (their contents, not their kind), with the hash of what's committed or staged.</summary>
     private static Dictionary<string, string> Modified(string output)
     {
         var found = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -405,17 +405,21 @@ internal static class LfsFiles
             if (!renamed && !records[i].StartsWith("1 ", StringComparison.Ordinal)) continue;
             var f = records[i].Split(' ', renamed ? 10 : 9); // 1 XY sub mH mI mW hH hI path
             if (renamed) i++;
-            if (f.Length == (renamed ? 10 : 9) && f[1].Length == 2 && f[1][1] == 'M' && f[4] == f[5]) found[f[^1]] = f[7];
+            if (f.Length == (renamed ? 10 : 9) && f[1].Length == 2 && f[1][1] == 'M' && f[4] == f[5] && f[5].StartsWith("100", StringComparison.Ordinal)) found[f[^1]] = f[7];
         }
         return found;
     }
 
-    /// <summary>The hash git gives to what LFS commits for this file, or null.</summary>
-    private static string? Pointer(string file, int hashLength, Func<bool> isLate, out bool late)
+    /// <summary>The hash git gives to what LFS commits for this file, or null. A link is never followed, neither the file itself nor a folder on the way.</summary>
+    private static string? Pointer(string root, string path, int hashLength, Func<bool> isLate, out bool late)
     {
         late = false;
         try
         {
+            var file = Path.GetFullPath(Path.Combine(root, path));
+            if (new FileInfo(file).LinkTarget != null) return null;
+            for (var dir = Path.GetDirectoryName(file); dir?.Length > root.Length; dir = Path.GetDirectoryName(dir))
+                if (new DirectoryInfo(dir).LinkTarget != null) return null;
             using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
             using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var buffer = new byte[1 << 20];
@@ -501,7 +505,6 @@ public sealed class GitStatusCache
     internal static string Key(string folder) => folder.TrimEnd('\\', '/');
 
     private static string? _git;
-    private static bool _gitLooked;
 
     /// <summary>git status for the folder's repository, or null if it isn't one, git isn't installed, or it fails.</summary>
     internal static GitState? Query(string folder)
@@ -512,15 +515,11 @@ public sealed class GitStatusCache
             LaunchGuard.LogEvent("GITSKIP", $"repo={root}  reason={why} (no uncommitted changes badge for it)");
             return null;
         }
-        if (!_gitLooked) { _git = LocalRepoUpdateSource.FindGit(); _gitLooked = true; }
-        if (_git is not { } git) return null;
+        if ((_git ??= LocalRepoUpdateSource.FindGit()) is not { } git) return null;
         string? Ask(string command, IReadOnlyList<string> args) =>
             LaunchGuard.RunReadOnlyGit(git, root, command, args, Limit, logRoutine: false) is { ExitCode: 0, TimedOut: false } r ? r.StdOut : null;
         if (Ask("status", StatusArgs) is not { } output) return null;
-        IReadOnlySet<string>? unchanged = null;
-        if (Directory.Exists(Path.Combine(GitRepo.GitDirs(root)!.Value.CommonDir, "lfs")) &&
-            (unchanged = LfsFiles.Unchanged(root, output, files => Ask("check-attr", new[] { "-z", "filter", "--" }.Concat(files).ToList()), Limit)) == null)
-            return null;
+        if (LfsFiles.Unchanged(root, output, files => Ask("check-attr", new[] { "-z", "filter", "--" }.Concat(files).ToList()), Limit) is not { } unchanged) return null;
         return GitState.Parse(output, GitRepo.Remotes(root).Count > 0, DateTime.UtcNow, unchanged);
     }
 }
