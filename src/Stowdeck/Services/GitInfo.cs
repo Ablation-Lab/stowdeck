@@ -370,6 +370,12 @@ public sealed record GitState(
 /// </summary>
 internal static class LfsFiles
 {
+    /// <summary>
+    /// How long git is asked, run after run, which of thousands of changed files are in LFS. If none was until then, the
+    /// project doesn't use it, most likely, and the rest counts as git says.
+    /// </summary>
+    internal static readonly TimeSpan Asking = TimeSpan.FromSeconds(2);
+
     /// <summary>The files in git status's output that git calls modified and that are as they were committed. Null if that couldn't be found out in time.</summary>
     /// <param name="attributes">Runs git check-attr for these files; null if it failed.</param>
     internal static IReadOnlySet<string>? Unchanged(string root, string output, Func<IReadOnlyList<string>, string?> attributes, TimeSpan timeout)
@@ -377,9 +383,13 @@ internal static class LfsFiles
         var began = Stopwatch.GetTimestamp();
         var modified = Modified(output);
         var same = new HashSet<string>(StringComparer.Ordinal);
+        bool any = false;
         var paths = modified.Keys.ToList();
         for (int from = 0, to; from < paths.Count; from = to)
         {
+            var taken = Stopwatch.GetElapsedTime(began);
+            if (from > 0 && !any && taken > Asking) return same;
+            if (from > 0 && taken > timeout) return null;
             int length = paths[from].Length;
             for (to = from + 1; to < paths.Count && (length += paths[to].Length + 3) < 20_000; to++) { } // a command line takes 32,000 letters
             if (attributes(paths.GetRange(from, to - from)) is not { } said) return null;
@@ -387,6 +397,7 @@ internal static class LfsFiles
             for (int i = 0; i + 2 < parts.Length; i += 3)
             {
                 if (parts[i + 2] != "lfs" || !modified.TryGetValue(parts[i], out var committed)) continue;
+                any = true;
                 if (Pointer(root, parts[i], committed.Length, () => Stopwatch.GetElapsedTime(began) > timeout, out bool late) == committed) same.Add(parts[i]);
                 if (late) return null;
             }
@@ -515,6 +526,7 @@ public sealed class GitStatusCache
             LaunchGuard.LogEvent("GITSKIP", $"repo={root}  reason={why} (no uncommitted changes badge for it)");
             return null;
         }
+        if (_git is { } last && LaunchGuard.RealGit(last) == null) _git = null; // uninstalled or moved since
         if ((_git ??= LocalRepoUpdateSource.FindGit()) is not { } git) return null;
         string? Ask(string command, IReadOnlyList<string> args) =>
             LaunchGuard.RunReadOnlyGit(git, root, command, args, Limit, logRoutine: false) is { ExitCode: 0, TimedOut: false } r ? r.StdOut : null;

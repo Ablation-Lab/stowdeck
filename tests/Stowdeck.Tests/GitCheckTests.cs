@@ -294,6 +294,26 @@ public sealed class GitCheckTests : IDisposable
         Assert.Null(LfsFiles.Unchanged(_root, output, _ => null, TimeSpan.FromSeconds(10)));
     }
 
+    /// <summary>Thousands of changed files take many runs of git to ask about. Without one in LFS that ends soon, and with one the badge stays away rather than being wrong.</summary>
+    [Fact]
+    public void AskingAboutThousandsOfFilesEndsInTime()
+    {
+        Directory.CreateDirectory(_root);
+        var output = string.Concat(Enumerable.Range(0, 20_000).Select(n => $"1 .M N... 100644 100644 100644 {new string('a', 40)} {new string('a', 40)} folder/with/a/long/name/{n}.txt\0"));
+        (int Runs, int? Same) Ask(string filter, int each)
+        {
+            int runs = 0;
+            var same = LfsFiles.Unchanged(_root, output, files => { runs++; Thread.Sleep(each); return string.Concat(files.Select(f => f + "\0filter\0" + filter + "\0")); }, TimeSpan.FromSeconds(4));
+            return (runs, same?.Count);
+        }
+        var all = Ask("unspecified", 0);
+        Assert.Equal((true, 0), (all.Runs > 20, all.Same));
+        var slow = Ask("unspecified", 300);
+        Assert.Equal((true, 0), (slow.Runs is > 1 and < 9, slow.Same));
+        var lfs = Ask("lfs", 300);
+        Assert.Equal((true, null), (lfs.Runs is > 1 and < 16, lfs.Same));
+    }
+
     // ------------------------------------------------------------------ git starts nothing
 
     /// <summary>
@@ -373,7 +393,7 @@ public sealed class GitCheckTests : IDisposable
         var shell = Path.Combine(Environment.SystemDirectory, "cmd.exe");
         LoneProcess.Result Run(string script, int seconds) =>
             LoneProcess.Run(new ProcessStartInfo(shell) { WorkingDirectory = _root, ArgumentList = { "/d", "/c", script } }, TimeSpan.FromSeconds(seconds));
-        var many = Run("(for /L %i in (1,1,9000) do @(echo output&echo errors 1>&2))& exit 7", 60);
+        var many = Run($"(for /L %i in (1,1,9000) do @(echo output&echo {new string('e', 150)} 1>&2))& exit 7", 60); // more errors than a pipe holds
         Assert.Equal((7, 9000 * 8, false), (many.ExitCode, many.StdOut.Length, many.WantedAnother));
         var began = Stopwatch.StartNew();
         var slow = Run("for /L %i in (0,0,1) do @rem", 2);
@@ -410,7 +430,7 @@ public sealed class GitCheckTests : IDisposable
                                 opened.Add(LaunchGuard.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 60 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true }, "test")!);
                     });
                     cache.Request(folders);
-                    Assert.True(all.Wait(TimeSpan.FromSeconds(120)));
+                    Assert.True(all.Wait(TimeSpan.FromSeconds(30))); // half of what the terminals stay open, so none was waited for
                     opening.GetAwaiter().GetResult();
                     Assert.Equal(folders, folders.Where(f => cache.Get(f) != null));
                 }
