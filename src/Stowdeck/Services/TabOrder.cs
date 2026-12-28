@@ -17,7 +17,7 @@ namespace Stowdeck.Services;
 ///
 /// So without any names it's the order the shells were started in, which is the order the tabs were opened in. It's never the order of last use.
 ///
-/// It only reads, and has a time limit: when Windows Terminal doesn't answer, or anything goes wrong, saving goes on without the names.
+/// It only reads, and has a time limit: when Windows Terminal doesn't answer, or anything goes wrong, saving goes on with the names it has by then.
 /// </summary>
 internal sealed class TabOrder(TabOrder.Source? source = null, TimeSpan? limit = null)
 {
@@ -64,8 +64,8 @@ internal sealed class TabOrder(TabOrder.Source? source = null, TimeSpan? limit =
                     if (clock.Elapsed >= _limit) return;
                     try { tabs[window] = _source.Tabs(window); }
                     catch (Exception) { tabs[window] = null; } // it's closing, or belongs to an administrator: only this window goes without
+                    Volatile.Write(ref known, new Places(Arrange(all, tabs))); // one that hangs doesn't cost those before it their names
                 }
-                Volatile.Write(ref known, new Places(Arrange(all, tabs)));
                 result = $"windows={tabs.Count}  unread={tabs.Values.Count(t => t == null)}  tabs={tabs.Values.Sum(t => t?.Count ?? 0)}  terminals={all.Count(t => t.Window != IntPtr.Zero)}";
             }
             catch (Exception) { result = "failed"; } // what's known so far is used

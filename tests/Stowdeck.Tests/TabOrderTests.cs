@@ -114,8 +114,8 @@ public sealed class TabOrderTests : IDisposable
         _entries[0] = _entries[0] with { Running = _entries[0].Running with { Name = "Name" } };
         Tabs(Home, "Three", "Title", "Two");
         Assert.Equal("3 1 2", Saved());
-        Shell(4);
-        Tabs(Home, "Three", "Title", "Two", "Name"); // it's one of these two, and the shell is in the other
+        Shell(4, started: 0);
+        Tabs(Home, "Name", "Three", "Title", "Two"); // it's in one of these two and the older shell in the other, so they go by their start
         Assert.Equal("3 1 2", Saved());
         // A name that a tab keeps is the only one that counts, whatever Claude Code calls the session
         _entries.Clear(); _consoles.Clear();
@@ -200,7 +200,7 @@ public sealed class TabOrderTests : IDisposable
         Tabs(Other, "C", "A");
         _strips[Home] = () => { answer.Wait(TimeSpan.FromSeconds(20)); ended.Set(); return new[] { "D", "B" }; };
         var clock = Stopwatch.StartNew();
-        Assert.Equal("1 3 2 4", Saved(limit: 300)); // by the start of the shells, in both windows
+        Assert.Equal("3 1 2 4", Saved(limit: 300)); // that window by the start of its shells, and the one that was read before it by its tabs
         Assert.InRange(clock.ElapsedMilliseconds, 250, 5000);
         answer.Set();
         Assert.True(ended.Wait(TimeSpan.FromSeconds(20)));
@@ -318,5 +318,108 @@ public sealed class TabOrderTests : IDisposable
     {
         var picked = new List<SaveCandidate> { new() { SessionId = G(2), ProjectDir = @"C:\b" }, new() { SessionId = G(1), ProjectDir = @"C:\a" } };
         Assert.Same(picked, SnapshotSaving.InTabOrder(picked, Order(), () => throw new Xunit.Sdk.XunitException("looked")));
+    }
+
+    // ------------------------------------------------------------ the Save button
+
+    /// <summary>Presses Save on 1, 2 and 3 ticked, and does with it what the main window does once the box has closed.</summary>
+    private sealed class Box
+    {
+        public readonly TaskCompletionSource<List<SaveCandidate>> Order = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly List<Exception> Logged = new();
+        public readonly List<SaveCandidate> Picked = Enumerable.Range(1, 3).Select(n => new SaveCandidate { SessionId = G(n), ProjectDir = @"C:\a", Note = "n" + n }).ToList();
+        public readonly SavePress Press;
+        private readonly SnapshotStore _store;
+        public int Asked;
+
+        public Box(string dir, Func<Task<List<SaveCandidate>>>? order = null, int limit = 20_000)
+        {
+            _store = new SnapshotStore(dir);
+            Press = new SavePress(_ => { Asked++; return order?.Invoke() ?? Order.Task; }, Logged.Add, TimeSpan.FromMilliseconds(limit));
+        }
+
+        public Task<bool> Save() => Press.PressAsync("Mine", " why ", Picked);
+        public List<SaveCandidate> Turned => Enumerable.Reverse(Picked).ToList();
+
+        public string Saved()
+        {
+            if (Press.Result is { } result) _store.Save(result);
+            var s = Assert.Single(_store.List()).Snapshot!;
+            Assert.Equal(("Mine", "why"), (s.Name, s.Note));
+            Assert.All(s.Sessions, x => Assert.Equal("n" + Numbers(new[] { x.SessionId }), x.Note));
+            return Numbers(s.Sessions.Select(x => x.SessionId));
+        }
+    }
+
+    [Fact]
+    public async Task SaveWaitsForTheOrderAndPressingItTwiceSavesOnce()
+    {
+        var box = new Box(_dir);
+        Assert.False(box.Press.Saving);
+        var first = box.Save();
+        Assert.True(box.Press.Saving); // so the box stays, and nothing in it can be pressed
+        Assert.Null(box.Press.Result);
+        Assert.False(await box.Save());
+        box.Order.SetResult(box.Turned);
+        Assert.True(await first);
+        Assert.False(box.Press.Saving);
+        Assert.False(await box.Save()); // nor afterwards
+        Assert.Equal((1, "3 2 1"), (box.Asked, box.Saved()));
+        Assert.Empty(box.Logged);
+    }
+
+    [Fact]
+    public async Task ABoxThatsClosedWhileSavingIsSavedAsItWasListed()
+    {
+        var box = new Box(_dir);
+        var press = box.Save();
+        box.Press.Closed(); // the app exits, say, and doesn't ask
+        var result = box.Press.Result;
+        Assert.NotNull(result);
+        Assert.False(box.Press.Saving);
+        box.Order.SetResult(box.Turned); // too late: it may have been saved already
+        Assert.True(await press);
+        Assert.Same(result, box.Press.Result);
+        Assert.Equal("1 2 3", box.Saved());
+
+        var cancelled = new Box(_dir);
+        cancelled.Press.Closed();
+        Assert.Null(cancelled.Press.Result); // Save was never pressed
+    }
+
+    [Fact]
+    public async Task WhenTheOrderFailsItsLoggedAndSavedAsItWasListed()
+    {
+        var made = new IOException("made up");
+        foreach (var (name, order) in new (string, Func<Task<List<SaveCandidate>>>)[] { ("at once", () => throw made), ("later", async () => { await Task.Yield(); throw made; }) })
+        {
+            var box = new Box(Path.Combine(_dir, name), order);
+            Assert.True(await box.Save());
+            Assert.Equal((false, "1 2 3"), (box.Press.Saving, box.Saved()));
+            Assert.Same(made, Assert.Single(box.Logged));
+        }
+        var late = new Box(Path.Combine(_dir, "never"), limit: 100); // it never comes
+        Assert.True(await late.Save().WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal((false, "1 2 3"), (late.Press.Saving, late.Saved()));
+        Assert.IsType<TimeoutException>(Assert.Single(late.Logged));
+    }
+
+    /// <summary>Structural guard, as the windows themselves can't be opened here: the main window gives the box the order of the tabs, and the box uses it.</summary>
+    [Fact]
+    public void TheMainWindowGivesTheSaveBoxTheOrderOfTheTabs()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "Stowdeck.sln"))) dir = dir.Parent;
+        string Code(string file) => Regex.Replace(File.ReadAllText(Path.Combine(dir!.FullName, "src", "Stowdeck", file)), @"(?m)//.*$", ""); // not the comments
+        var main = Code("MainWindow.xaml.cs");
+        Assert.Single(Regex.Matches(main, @"new SaveSnapshotWindow\("));
+        Assert.Contains("new SaveSnapshotWindow(candidates, InTabOrderAsync)", main);
+        Assert.Matches(@"InTabOrderAsync\(List<SaveCandidate> picked\)\s*\{[^}]*return await Task\.Run\(\(\) => SnapshotSaving\.InTabOrder\(picked, _tabOrder, ", main);
+        Assert.Contains("_tabOrder = sources.Tabs;", main);
+        var box = Code("SaveSnapshotWindow.xaml.cs");
+        Assert.Contains("new SavePress(inOrder, App.Log)", box);
+        Assert.Matches(@"OnClosing\([^)]*\)\s*\{\s*if \(_press\.Saving\) e\.Cancel = true;", box);
+        Assert.Matches(@"OnClosed\([^)]*\)\s*\{[^}]*_press\.Closed\(\);", box);
+        Assert.DoesNotContain("IsVisible", box);
     }
 }

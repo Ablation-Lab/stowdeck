@@ -788,7 +788,8 @@ public partial class MainWindow : Window
             return;
         }
         var dlg = new SaveSnapshotWindow(candidates, InTabOrderAsync) { Owner = this };
-        if (dlg.ShowDialog() != true || dlg.Result == null) return;
+        dlg.ShowDialog();
+        if (dlg.Result == null) return; // not what ShowDialog says: when the app exits while it's saving, that's false
         try
         {
             var path = _snapshots.Save(dlg.Result);

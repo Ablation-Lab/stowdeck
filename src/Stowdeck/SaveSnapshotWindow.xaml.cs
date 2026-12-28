@@ -11,17 +11,18 @@ public partial class SaveSnapshotWindow : Window
 {
     private readonly List<SaveCandidate> _candidates;
     private readonly DateTimeOffset _now = DateTimeOffset.Now;
-    private readonly Func<List<SaveCandidate>, Task<List<SaveCandidate>>>? _inOrder;
+    private readonly SavePress _press;
     private string _suggested;
-    private bool _saving;
+    private bool _closed;
 
-    public Snapshot? Result { get; private set; }
+    /// <summary>What to save, whichever way the box was closed. Null when Save wasn't pressed.</summary>
+    public Snapshot? Result => _press.Result;
 
-    /// <param name="inOrder">Puts what's ticked in the order it's saved in. Without it, that's the order of the list.</param>
-    public SaveSnapshotWindow(List<SaveCandidate> candidates, Func<List<SaveCandidate>, Task<List<SaveCandidate>>>? inOrder = null)
+    /// <param name="inOrder">Puts what's ticked in the order it's saved in.</param>
+    public SaveSnapshotWindow(List<SaveCandidate> candidates, Func<List<SaveCandidate>, Task<List<SaveCandidate>>> inOrder)
     {
         InitializeComponent();
-        _inOrder = inOrder;
+        _press = new SavePress(inOrder, App.Log);
         _candidates = candidates;
         foreach (var c in _candidates) c.PropertyChanged += Candidate_PropertyChanged;
         List.ItemsSource = _candidates;
@@ -61,7 +62,6 @@ public partial class SaveSnapshotWindow : Window
 
     private async void Save_Click(object sender, RoutedEventArgs e)
     {
-        if (_saving) return;
         var name = NameBox.Text.Trim();
         if (name.Length == 0)
         {
@@ -71,12 +71,27 @@ public partial class SaveSnapshotWindow : Window
         var picked = _candidates.Where(c => c.IsChecked).ToList();
         if (picked.Count == 0) return;
 
-        // The main window waits behind this one, so nobody closes the app before it's saved
-        _saving = true;
-        var note = SnapshotNoteBox.Text;
-        if (_inOrder != null) picked = await _inOrder(picked);
-        if (!IsVisible) return; // cancelled meanwhile
-        Result = SnapshotSaving.Build(name, note, picked, DateTimeOffset.Now);
-        DialogResult = true;
+        var press = _press.PressAsync(name, SnapshotNoteBox.Text, picked);
+        if (_press.Saving)
+        {
+            Body.IsEnabled = false; // the buttons, and what's ticked can't change any more
+            CountText.Text = "Saving…";
+        }
+        if (await press && !_closed) DialogResult = true;
+    }
+
+    /// <summary>Once Save is pressed, closing the box waits: it closes by itself when it has the snapshot.</summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (_press.Saving) e.Cancel = true;
+        base.OnClosing(e);
+    }
+
+    /// <summary>Also when the app exits, which doesn't wait for <see cref="OnClosing"/>.</summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        _closed = true;
+        _press.Closed();
+        base.OnClosed(e);
     }
 }
