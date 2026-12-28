@@ -416,10 +416,13 @@ public sealed class TabOrderTests : IDisposable
         Assert.Contains("new SaveSnapshotWindow(candidates, InTabOrderAsync)", main);
         Assert.Matches(@"InTabOrderAsync\(List<SaveCandidate> picked\)\s*\{[^}]*return await Task\.Run\(\(\) => SnapshotSaving\.InTabOrder\(picked, _tabOrder, ", main);
         Assert.Contains("_tabOrder = sources.Tabs;", main);
+        Assert.Matches(@"dlg\.ShowDialog\(\);\s*if \(dlg\.Result == null\) return;", main); // not by ShowDialog's answer: it's false when the app exits meanwhile
         var box = Code("SaveSnapshotWindow.xaml.cs");
         Assert.Contains("new SavePress(inOrder, App.Log)", box);
         Assert.Matches(@"OnClosing\([^)]*\)\s*\{\s*if \(_press\.Saving\) e\.Cancel = true;", box);
         Assert.Matches(@"OnClosed\([^)]*\)\s*\{[^}]*_press\.Closed\(\);", box);
         Assert.DoesNotContain("IsVisible", box);
+        Assert.Contains("Body.IsEnabled = false;", box); // nothing changes after the press
+        Assert.Contains("if (await press && !_closed) DialogResult = true;", box); // a closed box takes no answer any more
     }
 }
