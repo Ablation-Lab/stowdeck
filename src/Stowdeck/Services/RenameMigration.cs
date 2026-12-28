@@ -194,6 +194,9 @@ public static class RenameMigration
         {
             var name = Path.GetFileName(file);
             var dest = Path.Combine(to, name);
+            // Names and groups may be being changed at this moment: they're only written under the lock everybody uses.
+            using var held = rel.Length == 0 && name.ToLowerInvariant() is "nicknames.json" or "groups.json"
+                ? DataLock.TryTake(to) ?? throw new SharedFileBusyException("another program is changing " + name) : null;
             if (File.Exists(dest))
             {
                 // Saved in Stowdeck while the move waited: session names and settings are merged, so neither is lost.
@@ -232,9 +235,7 @@ public static class RenameMigration
         if (!settings && !name.Equals("nicknames.json", StringComparison.OrdinalIgnoreCase)) return false;
         try
         {
-            if (System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(oldFile)) is not System.Text.Json.Nodes.JsonObject merged
-                || System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(newFile)) is not System.Text.Json.Nodes.JsonObject current)
-                return false;
+            if (Parse(oldFile) is not { } merged || Parse(newFile) is not { } current) return false;
             var defaults = settings ? AppSettings.DefaultsAsJson() : null;
             foreach (var (key, value) in current.ToList())
             {
@@ -254,6 +255,11 @@ public static class RenameMigration
             return false;
         }
     }
+
+    /// <summary>Read strictly, because it's written back: a damaged file throws a <see cref="System.Text.Json.JsonException"/>.</summary>
+    private static System.Text.Json.Nodes.JsonObject? Parse(string file) =>
+        System.Text.Json.Nodes.JsonNode.Parse(StrictText.Decode(File.ReadAllBytes(file)),
+            documentOptions: new System.Text.Json.JsonDocumentOptions { AllowDuplicateProperties = false }) as System.Text.Json.Nodes.JsonObject;
 
     private static void WriteNote(string note, string oldDir, string backup, DateTime when, List<string> keptNew, List<string> links)
     {

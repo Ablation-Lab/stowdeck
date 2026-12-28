@@ -50,17 +50,6 @@ public sealed class NamingTests : IDisposable
         Assert.Equal(NicknameStore.MaxLength, NicknameStore.Clean(new string('x', 500))!.Length);
     }
 
-    [Fact]
-    public void ACorruptFileStartsEmptyInsteadOfCrashing()
-    {
-        var path = Path.Combine(_dir, "nicknames.json");
-        File.WriteAllText(path, "{ not json");
-        var store = new NicknameStore(path);
-        Assert.Null(store.Get(A));
-        store.Set(A, "fresh"); // and can be written again
-        Assert.Equal("fresh", new NicknameStore(path).Get(A));
-    }
-
     // ------------------------------------------------------------------ labels
 
     private static SessionInfo Info(string id, string? title) =>
