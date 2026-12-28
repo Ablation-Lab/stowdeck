@@ -28,7 +28,7 @@ public sealed class NameFollower(NicknameStore names, Func<string, SessionInfo?>
             var named = names.Named();
             var time = Stopwatch.StartNew();
             int handedOn = 0;
-            for (int i = 0; i < named.Count && time.Elapsed < Budget; i++)
+            for (int i = 0; i < named.Count && (i == 0 || time.Elapsed < Budget); i++) // at least one, so it always gets round
             {
                 _next = (_next + 1) % named.Count;
                 var (id, before) = named[_next];

@@ -175,6 +175,51 @@ public sealed class GroupOpenTests : IDisposable
     });
 
     [Fact]
+    public Task OneAnotherAppIsOpeningAsksFirst() => UiThread.Run(async () =>
+    {
+        Groups.Update(d => { var g = GroupRules.Create(d, "Apps", "teal"); return GroupRules.Move(d, new[] { new GroupMember(G(1), Folder(1), "t") }, g.Id, DateTimeOffset.Now); });
+        Assert.Null(new OpenMarks(_dir, "Stowdeck Building").Take(G(1)));
+        var w = await Open();
+        var asked = new List<Message>();
+        int answer = 1;
+        w.Answer = m => { asked.Add(m); return answer; };
+        var row = w.CurrentList.Items.OfType<IOpenableRow>().Single();
+        await w.OpenRowAsync(row);
+        Assert.Empty(_started);
+        Assert.Contains("Stowdeck Building", asked.Single().Body);
+        answer = 0;
+        await w.OpenRowAsync(row);
+        Assert.Single(_started);
+        w.Close();
+    });
+
+    [Fact]
+    public Task ANewSessionHasItsNameFromTheStart() => UiThread.Run(async () =>
+    {
+        var w = await Open();
+        var options = NewSessionOptions.Create("sonnet", "low");
+        await w.StartNewSessionAsync(Folder(1), "Recipe app", options);
+        Assert.Contains($"--session-id {options.Id} --model sonnet --effort low", Visible(Assert.Single(_started).Psi));
+        var names = new NicknameStore(Path.Combine(_dir, "names.json"));
+        Assert.Equal("Recipe app", names.Get(options.Id));
+        w.LookForNewSessions(new[] { new RunningSession { Pid = 1, SessionId = G(2), Cwd = Folder(1), StartedAt = DateTimeOffset.Now } }, DateTimeOffset.Now.AddSeconds(40));
+        Assert.Equal("Recipe app", names.Get(G(2))); // Claude Code took another ID
+        w.Close();
+    });
+
+    [Fact]
+    public Task TheNewSessionBoxOffersModelsAndEffort() => UiThread.Run(() =>
+    {
+        var box = new NewSessionWindow(new List<string>());
+        System.Windows.Controls.RadioButton Button(System.Windows.Controls.Panel panel, string text) => panel.Children.OfType<System.Windows.Controls.RadioButton>().Single(b => (string)b.Content == text);
+        Assert.Equal((null, null), (box.Options.Model, box.Options.Effort)); // Default
+        Button(box.ModelChoices, "Haiku").IsChecked = true;
+        Button(box.EffortChoices, "Max").IsChecked = true;
+        Assert.Equal(("haiku", "max"), (box.Options.Model?.Key, box.Options.Effort?.Key));
+        box.Close();
+    });
+
+    [Fact]
     public Task OpeningOneThatIsOpenAsksFirstAndEnterCancels() => UiThread.Run(async () =>
     {
         Run(1);

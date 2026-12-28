@@ -11,11 +11,15 @@ namespace Stowdeck.Services;
 /// folder and runs that command, which the user has confirmed. With <paramref name="Npm"/> set it starts Remotion
 /// Studio or the dev server in the folder (npm.cmd run dev or npx.cmd remotion studio), from the row's menu. With
 /// <paramref name="Group"/> set, its Windows Terminal tab goes in that group's window. <paramref name="Again"/>: you were
-/// told this session is open or being opened, and want a second copy.
+/// told this session is open or being opened, and want a second copy. <paramref name="New"/>: the ID, model and effort of
+/// a fresh session.
 /// </summary>
 public sealed record LaunchItem(string ProjectDir, string? SessionId, string Label, string? Title = null, TerminalCommand? Terminal = null,
-    NpmCommand? Npm = null, LaunchGroup? Group = null, bool Again = false)
+    NpmCommand? Npm = null, LaunchGroup? Group = null, bool Again = false, NewSessionOptions? New = null)
 {
+    /// <summary>The conversation this opens, when that's known beforehand.</summary>
+    public string? OpensId => SessionId ?? New?.Id;
+
     /// <summary>A Claude Code session (new or resumed), not a terminal or an npm launch (Remotion Studio, dev server).</summary>
     public bool IsClaude => Terminal == null && Npm == null;
 }
@@ -148,14 +152,14 @@ public static class Launcher
         }
 
         marks ??= new OpenMarks();
-        var ids = valid.Where(i => i.SessionId != null).DistinctBy(i => i.SessionId, StringComparer.OrdinalIgnoreCase).ToList();
+        var ids = valid.Where(i => i.OpensId != null).DistinctBy(i => i.OpensId, StringComparer.OrdinalIgnoreCase).ToList();
         if (ids.Count > 0)
         {
-            var refused = marks.Take(ids.Select(i => (i.SessionId!, i.Again)).ToList());
-            foreach (var it in ids.Where(i => refused.ContainsKey(i.SessionId!)))
+            var refused = marks.Take(ids.Select(i => (i.OpensId!, i.Again)).ToList());
+            foreach (var it in ids.Where(i => refused.ContainsKey(i.OpensId!)))
             {
-                result.Skipped.Add($"{it.Label}: {refused[it.SessionId!]}");
-                valid.RemoveAll(v => string.Equals(v.SessionId, it.SessionId, StringComparison.OrdinalIgnoreCase));
+                result.Skipped.Add($"{it.Label}: {refused[it.OpensId!]}");
+                valid.RemoveAll(v => string.Equals(v.OpensId, it.OpensId, StringComparison.OrdinalIgnoreCase));
             }
         }
         if (valid.Count == 0) return result;
@@ -181,7 +185,7 @@ public static class Launcher
             result.Error = ex.Message;
         }
         foreach (var it in valid.Except(result.OpenedItems))
-            if (it.SessionId != null) marks.Release(it.SessionId); // it didn't open, so it can be tried again at once
+            if (it.OpensId != null) marks.Release(it.OpensId); // it didn't open, so it can be tried again at once
         return result;
     }
 
@@ -201,6 +205,7 @@ public static class Launcher
             return "folder path is not valid";
         }
         if (it.SessionId != null && !SessionStore.IsValidSessionId(it.SessionId)) return "invalid session id";
+        if (it.New != null && (it.SessionId != null || !it.IsClaude)) return "only a new Claude session can have a model and effort";
         if (it.Terminal != null && it.Npm != null) return "an entry can't be both a terminal and an npm launch";
         if (it.Terminal is { } t) return ValidateTerminal(t, it.SessionId);
         if (it.Npm is { } s) return ValidateNpm(s, it.ProjectDir, it.SessionId);
@@ -319,6 +324,7 @@ public static class Launcher
           .Append(" -ForegroundColor DarkGray; ");
         sb.Append("& ").Append(PsQuote(claude));
         if (it.SessionId != null) sb.Append(" --resume ").Append(it.SessionId);
+        else if (it.New != null) sb.Append(it.New.Arguments);
         return sb.ToString();
     }
 

@@ -41,7 +41,24 @@
         <TextBlock Text="Name (optional)" FontWeight="SemiBold" Margin="0,14,0,0"/>
         <TextBox x:Name="NameBox" Margin="0,6,0,0" MaxLength="80" AutomationProperties.Name="Session name"/>
         <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"
-                   Text="Shown as the window or tab title, and as the session's name in Stowdeck once it appears under Current."/>
+                   Text="Shown as the window or tab title, and as the session's name in Stowdeck."/>
+
+        <Grid Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="62"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="Model" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <WrapPanel x:Name="ModelChoices" Grid.Column="1" AutomationProperties.Name="Model"/>
+            <TextBlock Grid.Row="1" Text="Effort" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,8,0,0"/>
+            <WrapPanel x:Name="EffortChoices" Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" AutomationProperties.Name="Effort"/>
+        </Grid>
+        <TextBlock x:Name="ChoiceNote" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                   Text="Default leaves it to Claude Code. You can change both in the session with /model and /effort."/>
 
         <TextBlock x:Name="ErrorText" Foreground="{DynamicResource Warn}" FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed"/>
 
