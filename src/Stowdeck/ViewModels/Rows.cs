@@ -468,6 +468,9 @@ public sealed class SaveCandidate : Observable
     public string? Summary { get; init; }
     public DateTimeOffset? LastActive { get; init; }
     public bool IsRunning { get; init; }
+    /// <summary>For the order it's saved in: its process (a terminal's shell) and when that started, if it's open.</summary>
+    public int? Pid { get; init; }
+    public DateTimeOffset? StartedAt { get; init; }
     /// <summary>Set for a terminal session (saved to the snapshot's terminal list, not as a Claude session).</summary>
     public SnapshotTerminal? Terminal { get; init; }
     /// <summary>The group it's in now, saved with it.</summary>

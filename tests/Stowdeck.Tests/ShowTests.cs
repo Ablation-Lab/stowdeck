@@ -185,7 +185,10 @@ public sealed class ShowTests : IDisposable
             // The title bar colour is the one other window call, and only ever on Stowdeck's own windows.
             if (code.Contains("SetTitleBarTheme(") && Path.GetFileName(file) is not ("Native.cs" or "Theme.cs")) found.Add(Path.GetFileName(file) + ": SetTitleBarTheme");
         }
-        Assert.Equal(new[] { "WindowGuard.cs: SetForegroundWindow", "WindowGuard.cs: ShowWindowAsync" }, found.Distinct().Order());
+        Assert.Equal(new[] { "TabStrip.cs: AutomationElement", "WindowGuard.cs: SetForegroundWindow", "WindowGuard.cs: ShowWindowAsync" }, found.Distinct().Order());
+        // The names of the tabs are read by UI Automation, which could do more: every action there needs a pattern or the focus.
+        var strip = File.ReadAllText(Path.Combine(dir.FullName, "src", "Stowdeck", "Services", "TabStrip.cs"));
+        Assert.DoesNotMatch(@"Pattern|SetFocus|ClickablePoint|AddAutomation", strip);
     }
 
     // ------------------------------------------------------------ what the rows and messages say

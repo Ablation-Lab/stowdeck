@@ -11,13 +11,17 @@ public partial class SaveSnapshotWindow : Window
 {
     private readonly List<SaveCandidate> _candidates;
     private readonly DateTimeOffset _now = DateTimeOffset.Now;
+    private readonly Func<List<SaveCandidate>, Task<List<SaveCandidate>>>? _inOrder;
     private string _suggested;
+    private bool _saving;
 
     public Snapshot? Result { get; private set; }
 
-    public SaveSnapshotWindow(List<SaveCandidate> candidates)
+    /// <param name="inOrder">Puts what's ticked in the order it's saved in. Without it, that's the order of the list.</param>
+    public SaveSnapshotWindow(List<SaveCandidate> candidates, Func<List<SaveCandidate>, Task<List<SaveCandidate>>>? inOrder = null)
     {
         InitializeComponent();
+        _inOrder = inOrder;
         _candidates = candidates;
         foreach (var c in _candidates) c.PropertyChanged += Candidate_PropertyChanged;
         List.ItemsSource = _candidates;
@@ -55,8 +59,9 @@ public partial class SaveSnapshotWindow : Window
     private void All_Click(object sender, RoutedEventArgs e) { foreach (var c in _candidates) c.IsChecked = true; }
     private void None_Click(object sender, RoutedEventArgs e) { foreach (var c in _candidates) c.IsChecked = false; }
 
-    private void Save_Click(object sender, RoutedEventArgs e)
+    private async void Save_Click(object sender, RoutedEventArgs e)
     {
+        if (_saving) return;
         var name = NameBox.Text.Trim();
         if (name.Length == 0)
         {
@@ -66,33 +71,12 @@ public partial class SaveSnapshotWindow : Window
         var picked = _candidates.Where(c => c.IsChecked).ToList();
         if (picked.Count == 0) return;
 
-        Result = new Snapshot
-        {
-            Name = name,
-            CreatedAt = DateTimeOffset.Now,
-            Note = string.IsNullOrWhiteSpace(SnapshotNoteBox.Text) ? null : SnapshotNoteBox.Text.Trim(),
-            Terminals = picked.Any(c => c.Terminal != null)
-                ? picked.Where(c => c.Terminal != null).Select(c =>
-                {
-                    // A copy: the original may belong to a group, which keeps it without this snapshot's note.
-                    var t = System.Text.Json.JsonSerializer.Deserialize<SnapshotTerminal>(System.Text.Json.JsonSerializer.Serialize(c.Terminal, SnapshotStore.JsonOptions), SnapshotStore.JsonOptions)!;
-                    t.Note = string.IsNullOrWhiteSpace(c.Note) ? null : c.Note.Trim();
-                    t.Group = c.Group;
-                    return t;
-                }).ToList()
-                : null,
-            Sessions = picked.Where(c => c.Terminal == null).Select(c => new SnapshotSession
-            {
-                SessionId = c.SessionId,
-                ProjectDir = c.ProjectDir,
-                Nickname = c.Nickname,
-                Title = c.Title,
-                Summary = c.Summary,
-                LastActive = c.LastActive,
-                Group = c.Group,
-                Note = string.IsNullOrWhiteSpace(c.Note) ? null : c.Note.Trim(),
-            }).ToList(),
-        };
+        // The main window waits behind this one, so nobody closes the app before it's saved
+        _saving = true;
+        var note = SnapshotNoteBox.Text;
+        if (_inOrder != null) picked = await _inOrder(picked);
+        if (!IsVisible) return; // cancelled meanwhile
+        Result = SnapshotSaving.Build(name, note, picked, DateTimeOffset.Now);
         DialogResult = true;
     }
 }

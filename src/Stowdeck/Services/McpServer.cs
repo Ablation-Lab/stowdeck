@@ -89,7 +89,7 @@ public static class McpServer
         (string Text, bool Ok) OpenSession(string sessionId);
     }
 
-    internal sealed class LiveActions : IActions
+    internal sealed class LiveActions(Cli.SaveSources? saving = null) : IActions
     {
         /// <summary>Sessions this connector opened in the last minute: they may not be registered as running yet.</summary>
         private static readonly Dictionary<string, DateTime> RecentlyOpened = new(StringComparer.OrdinalIgnoreCase);
@@ -105,7 +105,7 @@ public static class McpServer
         {
             var output = new StringWriter();
             var errors = new StringWriter();
-            int code = Cli.SaveSnapshot(output, errors, new CliOptions("--snapshot", note, name));
+            int code = Cli.SaveSnapshot(output, errors, new CliOptions("--snapshot", note, name), saving);
             return code == 0 ? (output.ToString().TrimEnd(), true) : (errors.ToString().Replace("Stowdeck: ", "").TrimEnd(), false);
         }
 

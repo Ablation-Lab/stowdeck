@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Stowdeck.Services;
 
@@ -62,7 +63,7 @@ public sealed class LaunchResult
 /// passed with Windows argv quoting plus wt's <c>\;</c> escape, and the tab title is reduced to a
 /// safe character set. Notes are never passed to any process.
 /// </summary>
-public static class Launcher
+public static partial class Launcher
 {
     private const int MaxCommandLine = 28_000; // CreateProcess limit is 32,767
 
@@ -420,6 +421,28 @@ public static class Launcher
           .Append(Encode(BuildScript(it, claude, configDir)));
         return sb.ToString();
     }
+
+    /// <summary>
+    /// The name a tab was opened with and keeps, from its shell's command line: the other way round from <see cref="BuildTabArgs"/>.
+    /// Null for everything that isn't exactly a script of <see cref="BuildScript"/> with a nickname. Nothing else in it is used.
+    /// </summary>
+    internal static string? KeptTitle(string? commandLine)
+    {
+        if (commandLine == null || EncodedShell().Match(commandLine) is not { Success: true } shell) return null;
+        string script;
+        try { script = Encoding.Unicode.GetString(Convert.FromBase64String(shell.Groups[1].Value)); }
+        catch (FormatException) { return null; }
+        return KeptTitleScript().Match(script) is { Success: true } m ? SafeTitle(DoubledQuote().Replace(m.Groups[1].Value, "$1")) : null;
+    }
+
+    private const string InPsQuotes = "(?:[^'‘’‚‛]|(?:''|‘‘|’’|‚‚|‛‛))*"; // as PsQuote writes it
+    [GeneratedRegex(@"powershell\.exe""? -NoLogo -NoExit -EncodedCommand ([A-Za-z0-9+/]+=*)\s*\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EncodedShell();
+    [GeneratedRegex(@"\A\$ErrorActionPreference = 'Stop'; \$env:NoDefaultCurrentDirectoryInExePath = '1'; (?:\$env:CLAUDE_CONFIG_DIR = '" + InPsQuotes +
+        @"'; )?try { \$Host\.UI\.RawUI\.WindowTitle = '(" + InPsQuotes + @")' } catch { }; \$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1'; ", RegexOptions.CultureInvariant)]
+    private static partial Regex KeptTitleScript();
+    [GeneratedRegex("(['‘’‚‛])\\1", RegexOptions.CultureInvariant)]
+    private static partial Regex DoubledQuote();
 
     /// <summary>Builds one or more wt command lines (split to stay under the OS length limit), with the items each opens.</summary>
     public static List<(string CommandLine, List<LaunchItem> Items)> BuildWtCommandLines(

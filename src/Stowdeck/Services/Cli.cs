@@ -311,12 +311,19 @@ public static class Cli
         return 0;
     }
 
-    internal static int SaveSnapshot(TextWriter w, TextWriter err, CliOptions o)
+    /// <summary>What <see cref="SaveSnapshot"/> works with: the real ones, or fakes in tests.</summary>
+    internal sealed record SaveSources(RunningScanner Scanner, SessionStore Store, TabOrder Tabs, NicknameStore Names, GroupStore Groups, SnapshotStore Snapshots)
     {
+        public static SaveSources Live => new(new RunningScanner(), new SessionStore(), new TabOrder(), new NicknameStore(), new GroupStore(), new SnapshotStore());
+    }
+
+    /// <summary>Also what the plugin and the MCP connector use.</summary>
+    internal static int SaveSnapshot(TextWriter w, TextWriter err, CliOptions o, SaveSources? sources = null)
+    {
+        var from = sources ?? SaveSources.Live;
         var now = DateTimeOffset.Now;
-        var running = SessionQueries.GetRunning(new RunningScanner(), new SessionStore());
-        var names = new NicknameStore();
-        var (snap, skipped) = SessionQueries.BuildSnapshot(running, o.Name, o.Note, now, names.Get, new GroupStore().Current);
+        var running = SessionQueries.GetRunning(from.Scanner, from.Store);
+        var (snap, skipped) = SessionQueries.BuildSnapshot(from.Tabs.Read(() => running).Sort(running), o.Name, o.Note, now, from.Names.Get, from.Groups.Current);
         if (snap.Sessions.Count == 0)
         {
             err.WriteLine("Stowdeck: no matched Claude Code sessions are running, so nothing was saved.");
@@ -324,7 +331,7 @@ public static class Cli
             return 1;
         }
 
-        var path = new SnapshotStore().Save(snap);
+        var path = from.Snapshots.Save(snap);
         if (o.Json)
         {
             w.WriteLine(JsonSerializer.Serialize(new

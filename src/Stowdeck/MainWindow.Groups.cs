@@ -371,24 +371,15 @@ public partial class MainWindow
         Title = t.Saved.Label,
         Terminal = t.Saved,
         IsRunning = t.IsOpen,
+        Pid = t.Pid,
+        StartedAt = t.ProcessCreated is { } created ? DateTimeOffset.FromFileTime(created) : null,
         IsChecked = true,
         Group = GroupFor(t.GroupId),
     };
 
     private SnapshotGroup? GroupFor(string? groupId) => SnapshotGroup.From(_groups.Current.Find(groupId));
 
-    private SaveCandidate CandidateFor(CurrentRow row, bool tick) => new()
-    {
-        SessionId = row.Info != null ? row.SessionId : null, // no transcript yet => it opens as a fresh session
-        ProjectDir = row.ProjectDir!,
-        Nickname = row.Nickname,
-        Title = row.Info?.Title,
-        Summary = row.Info?.LastPrompt,
-        LastActive = row.LastActive,
-        IsRunning = row.IsOpen,
-        IsChecked = tick,
-        Group = GroupFor(row.GroupId),
-    };
+    private SaveCandidate CandidateFor(CurrentRow row, bool tick) => SnapshotSaving.Candidate(row, GroupFor(row.GroupId), tick);
 
     internal ContextMenu BuildGroupMenu(GroupHeadingRow h)
     {
