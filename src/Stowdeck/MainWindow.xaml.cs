@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<RecentRow> _recentRows = new();
     /// <summary>Terminal sessions that aren't Claude Code (Terminals tab). Read-only detection, like Current.</summary>
     private readonly TerminalScanner _terminalScanner;
+    private readonly TabOrder _tabOrder;
     private readonly RowColumns _columns;
     private readonly ObservableCollection<TerminalRow> _terminalRows = new();
     private Task? _terminalRefresh;
@@ -58,6 +59,7 @@ public partial class MainWindow : Window
         public TerminalScanner Terminals { get; init; } = new();
         public GroupStore Groups { get; init; } = new();
         public OpenMarks Marks { get; init; } = new();
+        public TabOrder Tabs { get; init; } = new();
         /// <summary>Where the window was last time. Only the app itself remembers it.</summary>
         public WindowMemory? Memory { get; init; }
     }
@@ -71,6 +73,7 @@ public partial class MainWindow : Window
         _snapshots = sources.Snapshots;
         _names = sources.Names;
         _terminalScanner = sources.Terminals;
+        _tabOrder = sources.Tabs;
         _groups = sources.Groups;
         _marks = sources.Marks;
         _nameFollower = new NameFollower(_names, id => _store.GetSession(id, settle: true));
@@ -599,6 +602,8 @@ public partial class MainWindow : Window
                 Summary = r.Session.CommandLine != null && entry.CommandLine == null ? "its command can't be saved (program path unknown)" : null,
                 Terminal = entry,
                 IsRunning = true,
+                Pid = r.Session.RootPid,
+                StartedAt = r.Session.StartedAt,
                 IsChecked = r.IsChecked,
                 Group = GroupFor(r.GroupId),
             };
@@ -810,8 +815,9 @@ public partial class MainWindow : Window
             Ask(Message.Note("There are no sessions to save"));
             return;
         }
-        var dlg = new SaveSnapshotWindow(candidates) { Owner = this };
-        if (dlg.ShowDialog() != true || dlg.Result == null) return;
+        var dlg = new SaveSnapshotWindow(candidates, InTabOrderAsync) { Owner = this };
+        dlg.ShowDialog();
+        if (dlg.Result == null) return; // not what ShowDialog says: when the app exits while it's saving, that's false
         try
         {
             var path = _snapshots.Save(dlg.Result);
@@ -824,6 +830,12 @@ public partial class MainWindow : Window
             App.Log(ex);
             Ask(Message.Note("Couldn't save the snapshot", ex.Message));
         }
+    }
+
+    private async Task<List<SaveCandidate>> InTabOrderAsync(List<SaveCandidate> picked)
+    {
+        using var noLaunches = LaunchGuard.Background();
+        return await Task.Run(() => SnapshotSaving.InTabOrder(picked, _tabOrder, () => SessionQueries.GetRunning(_scanner, _store)));
     }
 
     // ============================================================ reopen

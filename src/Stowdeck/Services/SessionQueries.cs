@@ -33,7 +33,7 @@ public static class SessionQueries
     /// <summary>
     /// A snapshot of the running sessions, using the same defaults as the Save dialog: matched sessions are
     /// included; unmatched or still-starting processes are skipped, because without a session id restoring
-    /// them would start a new conversation rather than resume one.
+    /// them would start a new conversation rather than resume one. They're saved in the order they come (see <see cref="TabOrder"/>).
     /// </summary>
     public static (Snapshot Snapshot, List<string> Skipped) BuildSnapshot(
         IEnumerable<RunningEntry> running, string? name, string? note, DateTimeOffset now, Func<string, string?>? nickname = null, GroupData? groups = null)

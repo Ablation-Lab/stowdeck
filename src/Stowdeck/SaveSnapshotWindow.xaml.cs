@@ -11,13 +11,18 @@ public partial class SaveSnapshotWindow : Window
 {
     private readonly List<SaveCandidate> _candidates;
     private readonly DateTimeOffset _now = DateTimeOffset.Now;
+    private readonly SavePress _press;
     private string _suggested;
+    private bool _closed;
 
-    public Snapshot? Result { get; private set; }
+    /// <summary>What to save, whichever way the box was closed. Null when Save wasn't pressed.</summary>
+    public Snapshot? Result => _press.Result;
 
-    public SaveSnapshotWindow(List<SaveCandidate> candidates)
+    /// <param name="inOrder">Puts what's ticked in the order it's saved in.</param>
+    public SaveSnapshotWindow(List<SaveCandidate> candidates, Func<List<SaveCandidate>, Task<List<SaveCandidate>>> inOrder)
     {
         InitializeComponent();
+        _press = new SavePress(inOrder, App.Log);
         _candidates = candidates;
         foreach (var c in _candidates) c.PropertyChanged += Candidate_PropertyChanged;
         List.ItemsSource = _candidates;
@@ -55,7 +60,7 @@ public partial class SaveSnapshotWindow : Window
     private void All_Click(object sender, RoutedEventArgs e) { foreach (var c in _candidates) c.IsChecked = true; }
     private void None_Click(object sender, RoutedEventArgs e) { foreach (var c in _candidates) c.IsChecked = false; }
 
-    private void Save_Click(object sender, RoutedEventArgs e)
+    private async void Save_Click(object sender, RoutedEventArgs e)
     {
         var name = NameBox.Text.Trim();
         if (name.Length == 0)
@@ -66,33 +71,27 @@ public partial class SaveSnapshotWindow : Window
         var picked = _candidates.Where(c => c.IsChecked).ToList();
         if (picked.Count == 0) return;
 
-        Result = new Snapshot
+        var press = _press.PressAsync(name, SnapshotNoteBox.Text, picked);
+        if (_press.Saving)
         {
-            Name = name,
-            CreatedAt = DateTimeOffset.Now,
-            Note = string.IsNullOrWhiteSpace(SnapshotNoteBox.Text) ? null : SnapshotNoteBox.Text.Trim(),
-            Terminals = picked.Any(c => c.Terminal != null)
-                ? picked.Where(c => c.Terminal != null).Select(c =>
-                {
-                    // A copy: the original may belong to a group, which keeps it without this snapshot's note.
-                    var t = System.Text.Json.JsonSerializer.Deserialize<SnapshotTerminal>(System.Text.Json.JsonSerializer.Serialize(c.Terminal, SnapshotStore.JsonOptions), SnapshotStore.JsonOptions)!;
-                    t.Note = string.IsNullOrWhiteSpace(c.Note) ? null : c.Note.Trim();
-                    t.Group = c.Group;
-                    return t;
-                }).ToList()
-                : null,
-            Sessions = picked.Where(c => c.Terminal == null).Select(c => new SnapshotSession
-            {
-                SessionId = c.SessionId,
-                ProjectDir = c.ProjectDir,
-                Nickname = c.Nickname,
-                Title = c.Title,
-                Summary = c.Summary,
-                LastActive = c.LastActive,
-                Group = c.Group,
-                Note = string.IsNullOrWhiteSpace(c.Note) ? null : c.Note.Trim(),
-            }).ToList(),
-        };
-        DialogResult = true;
+            Body.IsEnabled = false; // the buttons, and what's ticked can't change any more
+            CountText.Text = "Saving…";
+        }
+        if (await press && !_closed) DialogResult = true;
+    }
+
+    /// <summary>Once Save is pressed, closing the box waits: it closes by itself when it has the snapshot.</summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (_press.Saving) e.Cancel = true;
+        base.OnClosing(e);
+    }
+
+    /// <summary>Also when the app exits, which doesn't wait for <see cref="OnClosing"/>.</summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        _closed = true;
+        _press.Closed();
+        base.OnClosed(e);
     }
 }
