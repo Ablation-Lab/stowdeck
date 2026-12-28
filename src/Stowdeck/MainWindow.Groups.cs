@@ -43,7 +43,8 @@ public partial class MainWindow
         var data = _groups.Current;
         var terminals = data.Groups.Any(g => g.Terminals.Count > 0) ? _terminalScanner.Scan() : new List<TerminalSession>();
         int days = data.Groups.Count > 0 ? CleanupNotice.ReadDays() : 0;
-        var inputs = new CurrentListing.Inputs(data, running, e => Look(e.Id, e.Folder), terminals, _names.Get, FolderProbe.Exists)
+        var names = _names.All;
+        var inputs = new CurrentListing.Inputs(data, running, e => Look(e.Id, e.Folder), terminals, id => id == null ? null : names.GetValueOrDefault(id), FolderProbe.Exists)
             { Cleanup = file => CleanupNotice.ForFile(file, days, DateTimeOffset.Now) };
         return (CurrentListing.Build(inputs), running);
     }
@@ -52,10 +53,11 @@ public partial class MainWindow
     {
         try
         {
-            _groups.Update(d => GroupRules.Maintain(d, open, lookup, DateTimeOffset.Now));
+            _groups.KeepInStep(open, lookup, DateTimeOffset.Now);
             _groupSaveProblem = null;
         }
         catch (GroupsUnreadableException) { } // shown above the list (GroupStore.Problem)
+        catch (SharedFileBusyException) { } // the next refresh tries again
         catch (Exception ex)
         {
             if (_groupSaveProblem != ex.Message) App.Log(ex); // once, not every ten seconds

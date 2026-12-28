@@ -3,7 +3,7 @@ using System.IO;
 namespace Stowdeck.Services;
 
 /// <summary>Another program has the lock, or the file, for longer than anybody waits. Nothing was changed.</summary>
-public sealed class SharedFileBusyException(string message) : IOException(message);
+public sealed class SharedFileBusyException(string message, Exception? inner = null) : IOException(message, inner);
 
 /// <summary>
 /// The one lock for everything Stowdeck and Stowdeck Building both write in the data folder: names, groups and the marks

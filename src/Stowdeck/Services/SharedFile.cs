@@ -72,6 +72,17 @@ internal sealed class SharedFile<T>(string path, string what, Func<T> none, Func
     }
 
     /// <summary>
+    /// Whether this change would change anything, tried on a copy without the lock. For whatever has slow things to look up
+    /// first, or seldom changes anything: nobody has to wait for that.
+    /// </summary>
+    public bool WouldChange(Func<T, bool> change)
+    {
+        T copy;
+        lock (_gate) { ReadIfChanged(); copy = Copy(_content); }
+        return change(copy);
+    }
+
+    /// <summary>
     /// Makes a change and saves it. <paramref name="change"/> gets a copy to alter and returns whether it did; it may be
     /// asked more than once. Returns whether anything was saved. After <see cref="DataLock.Patience"/> it gives up and
     /// throws, and then nothing has changed.
@@ -173,7 +184,7 @@ internal sealed class SharedFile<T>(string path, string what, Func<T> none, Func
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException)
         {
             return new(at, now, null, $"Your {what} can't be read, so they can't be changed either. The file has been left as it is: {path}\n" +
-                                  $"Correct it, or move it somewhere else and carry on without it. ({ex.Message})", false);
+                                  $"Correct it, or move it somewhere else and carry on {(_known ? "with the ones read before" : "without it")}. ({ex.Message})", false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -219,8 +230,11 @@ internal sealed class SharedFile<T>(string path, string what, Func<T> none, Func
                     return written;
                 }
                 catch (IOException) when (!expected.Exists && File.Exists(path)) { return null; } // someone made one just now
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && Environment.TickCount64 < until)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
+                    if (expected.Exists && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
+                        throw new SharedFileBusyException($"{Name} is marked as read-only, so this wasn't saved.", ex);
+                    if (Environment.TickCount64 >= until) throw new SharedFileBusyException($"Another program has {Name} open, so this wasn't saved. Try again. ({ex.Message})", ex);
                     Thread.Sleep(15); // somebody is reading it without sharing: a moment later it works
                 }
             }

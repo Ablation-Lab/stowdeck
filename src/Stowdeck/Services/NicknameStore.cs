@@ -60,6 +60,9 @@ public sealed class NicknameStore
     public string? Get(string? sessionId) =>
         SessionStore.IsValidSessionId(sessionId) ? _file.Current.ById.GetValueOrDefault(sessionId!) : null;
 
+    /// <summary>All the names as they are now, by session ID: for a list, where asking for each one would look at the file each time.</summary>
+    public IReadOnlyDictionary<string, string> All => _file.Current.ById;
+
     /// <summary>
     /// Sets (or, for an empty name, clears) a session's nickname. Returns the stored name or null. Throws, with nothing
     /// changed, if it couldn't be saved.

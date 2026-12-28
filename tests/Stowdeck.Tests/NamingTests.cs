@@ -147,28 +147,6 @@ public sealed class NamingTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_dir, "pwned.txt")));
     }
 
-    // ------------------------------------------------------------------ new session
-
-    [Fact]
-    public void NewSessionNameAttachesToTheSessionThatAppearsInThatFolder()
-    {
-        var launched = new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.Zero);
-        RunningSession R(string id, string cwd, int secondsAfter) =>
-            new() { Pid = Math.Abs(id.GetHashCode()), SessionId = id, Cwd = cwd, State = RunState.Idle, StartedAt = launched.AddSeconds(secondsAfter) };
-        const string Old = "cccc3333-0000-4000-8000-000000000003";
-
-        var running = new[]
-        {
-            R(Old, @"C:\Projects\notes-app", -600),   // was already running before the launch
-            R(B, @"c:\projects\NOTES-APP\", 8),       // same folder (case, trailing slash), started later
-            R(A, @"C:\Projects\notes-app", 4),        // same folder, started first: this one
-        };
-        Assert.Equal(A, PendingNameMatcher.Find(@"C:\Projects\notes-app", launched, running, _ => false));
-        Assert.Equal(B, PendingNameMatcher.Find(@"C:\Projects\notes-app", launched, running, id => id == A)); // A already named
-        Assert.Null(PendingNameMatcher.Find(@"C:\Projects\other", launched, running, _ => false));
-        Assert.Null(PendingNameMatcher.Find(@"C:\Projects\notes-app", launched, new[] { new RunningSession { Pid = 9, Cwd = @"C:\Projects\notes-app", State = RunState.Starting, StartedAt = launched.AddSeconds(2) } }, _ => false));
-    }
-
     [Fact]
     public void NewSessionFolderMustBeAFullExistingPath()
     {

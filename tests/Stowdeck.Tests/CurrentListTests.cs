@@ -243,6 +243,7 @@ public sealed class GroupWindowTests : IDisposable
             Groups = Groups,
             Names = new NicknameStore(Path.Combine(_dir, "names.json")),
             Snapshots = new SnapshotStore(Path.Combine(_dir, "snapshots")),
+            Marks = new OpenMarks(_dir),
             Terminals = new TerminalScanner(new TerminalScanner.Source(() => _procs, () => _consoles, p => new Native.ProcessFacts(@"C:\Tools\" + _procs.FirstOrDefault(x => x.Pid == p).ExeName, 1000 + p, null),
                 p => p % 10 == 1 ? "codex.exe" : "cmd.exe", _ => Folder(1), _ => false, 1, null)),
         });
@@ -432,6 +433,37 @@ public sealed class GroupWindowTests : IDisposable
         Assert.False(Item(w.BuildRowMenu(row, NoTools, null, new[] { row }), "Move to group").IsEnabled);
         await Settle(w);
         Assert.Equal("{ \"groups\": [ oops", File.ReadAllText(path));
+        w.Close();
+    });
+
+    [Fact]
+    public Task DamagedNamesAreSaidAndThoseReadBeforeStillShow() => UiThread.Run(async () =>
+    {
+        var path = Path.Combine(_dir, "names.json");
+        new NicknameStore(path).Set(G(1), "Recipe app 1");
+        var w = await Open();
+        Assert.Equal(System.Windows.Visibility.Collapsed, w.GroupProblem.Visibility);
+        File.WriteAllText(path, "{ oops");
+        await Settle(w);
+        Assert.Contains(path, w.GroupProblem.Text);
+        Assert.Contains("Recipe app 1", Listed(w));
+        Assert.Equal("{ oops", File.ReadAllText(path));
+        w.Close();
+    });
+
+    [Fact]
+    public Task ARefreshHandsOnNamesAndTakesAwayMarks() => UiThread.Run(async () =>
+    {
+        var names = new NicknameStore(Path.Combine(_dir, "names.json"));
+        names.Set(G(5), "Recipe app 5"); // closed, and it went on as 1
+        File.AppendAllText(Path.Combine(_dir, "projects", SessionStore.EncodeProjectDir(Folder(5)), G(5) + ".jsonl"), JsonSerializer.Serialize(new { type = "continued-in", continuedInSessionId = G(1), timestamp = "2026-12-01T11:00:00Z" }) + "\n");
+        var building = new OpenMarks(_dir, "Stowdeck Building");
+        building.Take(G(2));
+        await Task.Delay(50);
+        var w = await Open();
+        Assert.Equal("Recipe app 5", names.Get(G(1)));
+        Assert.Contains("Recipe app 5", Listed(w));
+        Assert.Null(building.Find(G(2))); // it's running, and that says enough
         w.Close();
     });
 

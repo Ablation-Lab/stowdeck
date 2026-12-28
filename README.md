@@ -83,7 +83,7 @@ The [latest release](https://github.com/Ablation-Lab/stowdeck/releases/latest) o
   - It installs Stowdeck for you only, with no admin password, into `%LOCALAPPDATA%\Programs\Stowdeck`. That's the folder `install.cmd` uses, so it upgrades a copy installed that way in place.
   - It adds a Start menu shortcut, a desktop shortcut if you tick it, and an entry in **Settings > Apps** to uninstall it. At the end you can start Stowdeck straight away.
   - To update, run the newer installer. Close Stowdeck first (tray icon > **Exit**): setup won't run while it's open. Start with Windows keeps working.
-  - Uninstalling removes the app, its shortcuts and its Start with Windows entry, and keeps your settings, session names and snapshots in `%APPDATA%\Stowdeck`.
+  - Uninstalling removes the app, its shortcuts and its Start with Windows entry, and keeps your settings, session names, groups and snapshots in `%APPDATA%\Stowdeck`.
 - **`Stowdeck-<version>-portable.zip`, to run it without installing.**
   - Unblock the zip first (right-click it > **Properties** > tick **Unblock**), unzip it, then double-click `Stowdeck.exe`.
   - `README-portable.txt` inside explains where your data is kept and how to update and remove it.
@@ -218,6 +218,8 @@ When a session is skipped, a message lists it with the reason. The reasons are:
 - The folder path can't be used safely: it contains a double quote or a control character, isn't a full path, isn't a valid path, or contains invalid Unicode.
 - The session ID isn't a valid ID (for example, in a hand-edited snapshot).
 - The folder is a network (`\\server\…`) path and Claude Code is installed through npm (`claude.cmd`), which can't start in network folders.
+- It was opened less than a minute ago by Stowdeck, Claude or Stowdeck Building, or while Stowdeck was asking you something.
+- Another program was busy with Stowdeck's files for two seconds, so it wasn't clear whether it's being opened already. Try again.
 
 If **Windows Terminal tab** is chosen but Terminal isn't installed, sessions open as PowerShell windows instead, and a message says so.
 
@@ -248,7 +250,7 @@ Names you give a session inside Claude Code itself (its rename command, or `clau
    - Click one under **Recent project folders** (folders of running and recent sessions), or
    - Click **Browse…** to choose any folder, or type its full path.
 3. Optionally, type a **Name**.
-4. Optionally, choose a **Model** (Fable, Opus, Sonnet or Haiku: the latest of each, as Claude Code picks it) and an **Effort** (Low to Max). **Default** leaves it to Claude Code. If the model doesn't have the effort level you chose, Claude Code uses the next lower one it does. If the environment variable `CLAUDE_CODE_EFFORT_LEVEL` is set, it wins, and the box says so.
+4. Optionally, choose a **Model** (Fable, Opus, Sonnet or Haiku: the latest of each, as Claude Code picks it) and an **Effort** (Low to Max). **Default** leaves it to Claude Code. If the model doesn't have the effort level you chose, Claude Code uses the next lower one it does. If Windows has an environment variable `CLAUDE_CODE_EFFORT_LEVEL`, it wins, and the box says so. Set in Claude Code's own settings it wins too, but the box doesn't know about that.
 5. Click **Start**. A fresh Claude Code session starts in that folder, as a PowerShell window or Windows Terminal tab depending on [Settings](#settings).
 6. If you gave a name, the window or tab is titled with it, and the session has it as soon as it appears under **Current** (usually within a few seconds). If it hasn't appeared after five minutes, Stowdeck says so: it may be waiting for an answer in its window.
 

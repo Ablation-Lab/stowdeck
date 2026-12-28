@@ -398,6 +398,7 @@ public partial class MainWindow : Window
             _nameFollowProblem = null;
         }
         catch (NamesUnreadableException) { } // shown above the list (NicknameStore.Problem)
+        catch (SharedFileBusyException) { } // the next refresh tries again
         catch (Exception ex)
         {
             if (_nameFollowProblem != ex.Message) App.Log(ex); // once, not every ten seconds
@@ -648,13 +649,13 @@ public partial class MainWindow : Window
 
         try
         {
-            var (rows, running) = await Task.Run(() =>
+            var (rows, running, names) = await Task.Run(() =>
             {
                 var list = _store.GetRecent(since, cts.Token);
                 var r = ScanIds();
                 KeepNamesInStep(r);
                 var missing = list.Select(i => !FolderProbe.Exists(i.ProjectDir)).ToList();
-                return (list.Zip(missing).ToList(), r);
+                return (list.Zip(missing).ToList(), r, _names.All);
             }, cts.Token);
             if (cts != _recentCts) return;
 
@@ -666,7 +667,7 @@ public partial class MainWindow : Window
                 Info = x.First,
                 FolderMissing = x.Second,
                 IsRunning = runningSet.Contains(x.First.SessionId),
-                Nickname = _names.Get(x.First.SessionId),
+                Nickname = names.GetValueOrDefault(x.First.SessionId),
             }).ToList();
             RecentRow.Sync(_recentRows, fresh,
                 added: r => r.PropertyChanged += RecentRow_PropertyChanged,
@@ -841,11 +842,11 @@ public partial class MainWindow : Window
         bool single = items.Count == 1;
         try
         {
+            // Opened by another app, or by the connector, and not running yet as far as anybody can see. Marks first: one that
+            // goes meanwhile was seen running, and then the scan has it.
+            var marked = await Task.Run(() => items.Select(i => (Id: i.SessionId, Mark: _marks.Find(i.SessionId))).Where(x => x.Mark != null).ToList());
             var running = await ScanRunningIdsAsync();
-            // Opened by another app, or by the connector, and not running yet as far as anybody can see.
-            var starting = await Task.Run(() => items.Where(i => i.SessionId != null && !running.Contains(i.SessionId))
-                .Select(i => (Id: i.SessionId!, Mark: _marks.Find(i.SessionId))).Where(x => x.Mark != null)
-                .ToDictionary(x => x.Id, x => x.Mark!.By, StringComparer.OrdinalIgnoreCase));
+            var starting = marked.Where(x => !running.Contains(x.Id!)).ToDictionary(x => x.Id!, x => x.Mark!.By, StringComparer.OrdinalIgnoreCase);
             var preSkipped = new List<string>();
             int leftOpen = 0;
 
@@ -856,7 +857,7 @@ public partial class MainWindow : Window
                 var name = already[0].Title ?? already[0].Label;
                 if (Ask(By(already[0]) is { } by ? OpenQuestions.BeingOpened(name, by) : OpenQuestions.SecondCopy(name)) != 0)
                 {
-                    SetAllStatus("Not opened: that session is already open");
+                    SetAllStatus(By(already[0]) == null ? "Not opened: that session is already open" : "Not opened: that session is probably still starting");
                     return null;
                 }
             }
@@ -905,7 +906,7 @@ public partial class MainWindow : Window
             if (ready.Count > 0)
             {
                 using (LaunchGuard.UserAction(userAction))
-                    result = await Task.Run(() => Launcher.Launch(ready, mode, _marks));
+                    result = await Task.Run(() => Launcher.Launch(ready, mode, _marks, () => _scanner.Scan().Select(r => r.SessionId).OfType<string>()));
             }
             else result = new LaunchResult();
             foreach (var it in result.OpenedItems.Where(r => r.OpensId != null))
@@ -1129,7 +1130,7 @@ public partial class MainWindow : Window
         await StartNewSessionAsync(folder, dlg.SessionName, dlg.Options);
     }
 
-    /// <summary>Starts it with an ID made here, so its name can be saved for that ID straight away.</summary>
+    /// <summary>Starts it with an ID made here, so its name can be saved for that ID without waiting for the session to show up.</summary>
     internal async Task StartNewSessionAsync(string folder, string? name, NewSessionOptions options)
     {
         var at = DateTimeOffset.Now;
@@ -1180,11 +1181,11 @@ public partial class MainWindow : Window
 
     internal void LookForNewSessions(IReadOnlyList<RunningSession> running, DateTimeOffset now)
     {
-        foreach (var (session, id) in _newSessions.Look(running, now, other => _names.Get(other) != null || _marks.Find(other) != null))
+        foreach (var (session, id) in _newSessions.Look(running, now))
         {
             // Not there: its name is kept, for when you answer what it asks later on.
             if (id == null) SetAllStatus($"The new session in {Fmt.FolderName(session.Folder)} hasn't shown up in five minutes. If its window is still open, it may be waiting for an answer.");
-            else if (session.Name != null && id != session.Id) SetNickname(id, session.Name);
+            else if (session.Name != null && !string.Equals(id, session.Id, StringComparison.OrdinalIgnoreCase) && _names.Get(id) == null) SetNickname(id, session.Name);
         }
     }
 

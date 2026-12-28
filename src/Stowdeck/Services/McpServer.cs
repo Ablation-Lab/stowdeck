@@ -147,7 +147,7 @@ public static class McpServer
             var mode = AppSettings.Load().OpenIn;
             LaunchResult result;
             using (LaunchGuard.UserAction(LaunchGuard.McpOpenSession))
-                result = Launcher.Launch(new[] { item }, mode, _marks);
+                result = Launcher.Launch(new[] { item }, mode, _marks, () => new RunningScanner().Scan().Select(r => r.SessionId).OfType<string>());
             var label = nickname ?? info.Title ?? Fmt.FolderName(folder);
             if (result.OpenedItems.Count == 1)
                 return ($"Opened “{Fmt.Trim(label, 100)}” in {folder}, in a {(result.UsedPowerShellWindows ? "PowerShell window" : "Windows Terminal tab")}.", true);

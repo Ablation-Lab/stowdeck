@@ -28,7 +28,7 @@ public partial class NewSessionWindow : Window
         Offer(ModelChoices, "model", "Model", NewSessionOptions.Models);
         Offer(EffortChoices, "effort", "Effort", NewSessionOptions.Efforts);
         if (Environment.GetEnvironmentVariable("CLAUDE_CODE_EFFORT_LEVEL") is { Length: > 0 })
-            ChoiceNote.Text += " This PC sets CLAUDE_CODE_EFFORT_LEVEL, which wins over the effort chosen here.";
+            ChoiceNote.Text = "Default leaves the model to Claude Code. You can change it in the session with /model. The effort is set by CLAUDE_CODE_EFFORT_LEVEL on this PC, whatever you choose here.";
         var choices = recentFolders.Select(p => new FolderChoice(p, ViewModels.Fmt.FolderName(p))).ToList();
         RecentFolders.ItemsSource = choices;
         NoRecentText.Visibility = choices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -50,7 +50,7 @@ public partial class NewSessionWindow : Window
             var button = new System.Windows.Controls.RadioButton
             {
                 Content = choice.Name, GroupName = group, Tag = choice.Key.Length == 0 ? null : choice.Key,
-                IsChecked = choice.Key.Length == 0, Margin = new Thickness(0, 0, 16, 0),
+                IsChecked = choice.Key.Length == 0, Margin = new Thickness(0, 3, 16, 3),
             };
             System.Windows.Automation.AutomationProperties.SetName(button, what + ": " + choice.Name);
             panel.Children.Add(button);

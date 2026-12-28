@@ -202,8 +202,8 @@ public sealed class GroupOpenTests : IDisposable
         Assert.Contains($"--session-id {options.Id} --model sonnet --effort low", Visible(Assert.Single(_started).Psi));
         var names = new NicknameStore(Path.Combine(_dir, "names.json"));
         Assert.Equal("Recipe app", names.Get(options.Id));
-        w.LookForNewSessions(new[] { new RunningSession { Pid = 1, SessionId = G(2), Cwd = Folder(1), StartedAt = DateTimeOffset.Now } }, DateTimeOffset.Now.AddSeconds(40));
-        Assert.Equal("Recipe app", names.Get(G(2))); // Claude Code took another ID
+        w.LookForNewSessions(new[] { new RunningSession { Pid = Environment.ProcessId, SessionId = G(2), Cwd = Folder(1), StartedAt = DateTimeOffset.Now } }, DateTimeOffset.Now.AddSeconds(40));
+        Assert.Null(names.Get(G(2))); // somebody else's, in the same folder
         w.Close();
     });
 
@@ -217,6 +217,16 @@ public sealed class GroupOpenTests : IDisposable
         Button(box.EffortChoices, "Max").IsChecked = true;
         Assert.Equal(("haiku", "max"), (box.Options.Model?.Key, box.Options.Effort?.Key));
         box.Close();
+
+        var before = Environment.GetEnvironmentVariable("CLAUDE_CODE_EFFORT_LEVEL");
+        Environment.SetEnvironmentVariable("CLAUDE_CODE_EFFORT_LEVEL", "low");
+        try
+        {
+            var told = new NewSessionWindow(new List<string>());
+            Assert.Contains("CLAUDE_CODE_EFFORT_LEVEL", told.ChoiceNote.Text);
+            told.Close();
+        }
+        finally { Environment.SetEnvironmentVariable("CLAUDE_CODE_EFFORT_LEVEL", before); }
     });
 
     [Fact]

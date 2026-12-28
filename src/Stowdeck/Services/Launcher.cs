@@ -131,7 +131,12 @@ public static class Launcher
     /// Opens them, except the ones somebody else is opening at this moment: every session is marked first (see
     /// <see cref="OpenMarks"/>), here, because everything Stowdeck opens comes through here.
     /// </summary>
-    public static LaunchResult Launch(IReadOnlyList<LaunchItem> items, OpenMode mode = OpenMode.PowerShellWindow, OpenMarks? marks = null)
+    /// <param name="running">
+    /// The session IDs running now, asked once they're marked: a mark goes when its session is seen running, so somebody
+    /// may have opened one since you last looked. Those aren't opened, unless they're marked <see cref="LaunchItem.Again"/>.
+    /// </param>
+    public static LaunchResult Launch(IReadOnlyList<LaunchItem> items, OpenMode mode = OpenMode.PowerShellWindow, OpenMarks? marks = null,
+        Func<IEnumerable<string>>? running = null)
     {
         var result = new LaunchResult();
         bool anyClaude = items.Any(i => i.IsClaude);
@@ -148,28 +153,41 @@ public static class Launcher
             // cmd.exe can't use a UNC current directory and silently falls back to C:\Windows.
             else if (it.IsClaude && claudeIsBatch && it.ProjectDir.StartsWith(@"\\", StringComparison.Ordinal))
                 result.Skipped.Add($"{it.Label}: network (UNC) folders aren't supported with the npm claude.cmd");
+            else if (it.OpensId != null && valid.Any(v => Same(v, it)))
+                result.Skipped.Add($"{it.Label}: it was listed twice, and opens once");
             else valid.Add(it);
         }
 
         marks ??= new OpenMarks();
-        var ids = valid.Where(i => i.OpensId != null).DistinctBy(i => i.OpensId, StringComparer.OrdinalIgnoreCase).ToList();
-        if (ids.Count > 0)
+        var marked = valid.Where(i => i.OpensId != null).ToList();
+        if (marked.Count > 0)
         {
-            var refused = marks.Take(ids.Select(i => (i.OpensId!, i.Again)).ToList());
-            foreach (var it in ids.Where(i => refused.ContainsKey(i.OpensId!)))
+            var refused = marks.Take(marked.Select(i => (i.OpensId!, i.Again)).ToList());
+            foreach (var it in marked.Where(i => refused.ContainsKey(i.OpensId!)).ToList())
             {
+                marked.Remove(it);
+                if (it.New != null && marks.Find(it.OpensId) == null) continue; // only busy, and nobody else can know a new ID
                 result.Skipped.Add($"{it.Label}: {refused[it.OpensId!]}");
-                valid.RemoveAll(v => string.Equals(v.OpensId, it.OpensId, StringComparison.OrdinalIgnoreCase));
+                valid.Remove(it);
             }
         }
-        if (valid.Count == 0) return result;
 
         var configDir = ClaudePaths.CustomConfigDir;
         var wt = mode == OpenMode.WindowsTerminalTab ? FindWindowsTerminal() : null;
         result.TerminalMissing = mode == OpenMode.WindowsTerminalTab && wt == null;
         try
         {
-            if (wt != null) LaunchInWindowsTerminal(wt, valid, claude, configDir, result);
+            if (running != null && valid.Any(i => i.SessionId != null && !i.Again))
+            {
+                var now = new HashSet<string>(running(), StringComparer.OrdinalIgnoreCase);
+                foreach (var it in valid.Where(i => i.SessionId != null && !i.Again && now.Contains(i.SessionId)).ToList())
+                {
+                    result.Skipped.Add($"{it.Label}: it's been opened in the meantime");
+                    valid.Remove(it);
+                }
+            }
+            if (valid.Count == 0) { } // nothing left to open
+            else if (wt != null) LaunchInWindowsTerminal(wt, valid, claude, configDir, result);
             else
             {
                 result.UsedPowerShellWindows = true;
@@ -184,9 +202,10 @@ public static class Launcher
         {
             result.Error = ex.Message;
         }
-        foreach (var it in valid.Except(result.OpenedItems))
-            if (it.OpensId != null) marks.Release(it.OpensId); // it didn't open, so it can be tried again at once
+        foreach (var it in marked.Except(result.OpenedItems)) marks.Release(it.OpensId!); // it didn't open, so it can be tried again at once
         return result;
+
+        static bool Same(LaunchItem a, LaunchItem b) => string.Equals(a.OpensId, b.OpensId, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Returns a reason to skip, or null when the item is safe to launch.</summary>

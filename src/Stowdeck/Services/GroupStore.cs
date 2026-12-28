@@ -52,4 +52,16 @@ public sealed class GroupStore
         foreach (var g in data.InOrder.ToList()) g.Order = order++;
         return true;
     });
+
+    /// <summary>
+    /// <see cref="GroupRules.Maintain"/>, for every refresh. Looking sessions up can take a while, so that's done before the
+    /// lock is taken, each of them once; and mostly nothing has changed, and then the lock isn't taken at all.
+    /// </summary>
+    public bool KeepInStep(IReadOnlyCollection<GroupMember> open, Func<string, string?, SessionInfo?> lookup, DateTimeOffset now)
+    {
+        var known = new Dictionary<string, SessionInfo?>(StringComparer.OrdinalIgnoreCase);
+        SessionInfo? Look(string id, string? folder) => known.TryGetValue(id, out var info) ? info : known[id] = lookup(id, folder);
+        bool Maintain(GroupData data) => GroupRules.Maintain(data, open, Look, now);
+        return _file.WouldChange(Maintain) && Update(Maintain);
+    }
 }

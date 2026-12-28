@@ -89,6 +89,38 @@ public sealed class OpenOnceTests : IDisposable
         Assert.Equal((0, 12, 0), (result.OpenedItems.Count, result.Skipped.Count, _started.Count));
         Assert.Contains("Try again", result.Skipped[0]);
         Assert.Single(Launch(new LaunchItem(_dir, null, "a new one")).OpenedItems); // has no ID, so nothing to mark
+        Assert.Single(Launch(new LaunchItem(_dir, null, "with an ID", New: NewSessionOptions.Create())).OpenedItems); // made a moment ago, so nobody else has it
+    }
+
+    [Fact]
+    public void WhatWasOpenedSinceYouLookedIsLeftOut()
+    {
+        // The other app opened 1, it was seen running, and its mark has gone: all between your look and your click.
+        Assert.Null(_building.Take(G(1)));
+        _building.Seen(new[] { G(1) }, DateTimeOffset.UtcNow.AddSeconds(1));
+        Assert.Null(_stowdeck.Find(G(1)));
+        using var _ = LaunchGuard.UserAction(LaunchGuard.Open);
+        LaunchResult Go(params LaunchItem[] items) => Launcher.Launch(items, OpenMode.PowerShellWindow, _stowdeck, () =>
+        {
+            Assert.NotNull(_building.Find(G(2))); // looked for only once they're marked, so nobody slips in between
+            return new[] { G(1).ToUpperInvariant() };
+        });
+        var result = Go(Item(1), Item(2));
+        Assert.Equal(new[] { "session 2" }, result.Opened);
+        Assert.Equal("session 1: it's been opened in the meantime", Assert.Single(result.Skipped));
+        Assert.Null(_stowdeck.Find(G(1)));
+        Assert.Equal(2, Go(Item(1, again: true), Item(2, again: true)).OpenedItems.Count); // you were asked
+
+        var broken = Launcher.Launch(new[] { Item(3) }, OpenMode.PowerShellWindow, _stowdeck, () => throw new IOException("can't look"));
+        Assert.Equal(("can't look", 0), (broken.Error, broken.OpenedItems.Count));
+        Assert.Null(_stowdeck.Find(G(3)));
+    }
+
+    [Fact]
+    public void OneThatsListedTwiceOpensOnce()
+    {
+        var result = Launch(Item(1), Item(1) with { SessionId = G(1).ToUpperInvariant() }, new LaunchItem(_dir, null, "plain"), new LaunchItem(_dir, null, "plain"));
+        Assert.Equal((3, 1), (_started.Count, result.Skipped.Count)); // the two without an ID are two
     }
 
     [Fact]
@@ -133,10 +165,10 @@ public sealed class NewSessionTests
     private const string Mine = "aaaa1111-0000-4000-8000-000000000001", Other = "bbbb2222-0000-4000-8000-000000000002";
     private const string Folder = @"C:\Projects\demo";
     private static readonly DateTimeOffset At = new(2026, 12, 28, 19, 0, 0, TimeSpan.Zero);
-    private static RunningSession Running(string id, int after = 5, string folder = Folder) => new() { Pid = 1, SessionId = id, Cwd = folder, StartedAt = At.AddSeconds(after), State = RunState.Idle };
+    private static RunningSession Running(string id, int pid, int after = 5) => new() { Pid = pid, SessionId = id, Cwd = Folder, StartedAt = At.AddSeconds(after), State = RunState.Idle };
     private static NewSessionWatch Watch(params string[] ids)
     {
-        var watch = new NewSessionWatch();
+        var watch = new NewSessionWatch(pid => pid == 7 ? $"\"C:\\Tools\\claude.exe\" --session-id {Mine} --model opus" : pid == 9 ? null : "claude.exe --resume " + Other);
         foreach (var id in ids) watch.Add(new NewSessionWatch.Started(id, Folder, At, "Recipe app"));
         return watch;
     }
@@ -155,34 +187,31 @@ public sealed class NewSessionTests
     }
 
     [Fact]
-    public void ItsFoundByItsOwnIdHoweverManyStartThere()
+    public void ItsFoundByItsOwnIdAndNoStrangerIsTakenForIt()
     {
         var watch = Watch(Mine);
-        Assert.Empty(watch.Look(new[] { Running(Other) }, At.AddSeconds(10), _ => false)); // the other app's, moments later: not taken for it
-        Assert.Equal((Mine, Mine), Assert.Single(watch.Look(new[] { Running(Other), Running(Mine) }, At.AddSeconds(12), _ => false).Select(o => (o.Session.Id, o.Id))));
+        for (int seconds = 3; seconds < 290; seconds += 30) // the other app's, or one you typed yourself, in the same folder
+            Assert.Empty(watch.Look(new[] { Running(Other, 8), Running(Other, 9) }, At.AddSeconds(seconds)));
+        Assert.Equal((Mine, Mine), Assert.Single(watch.Look(new[] { Running(Other, 8), Running(Mine.ToUpperInvariant(), 7) }, At.AddSeconds(291)).Select(o => (o.Session.Id, o.Id!.ToLowerInvariant()))));
         Assert.False(watch.Any);
     }
 
     [Fact]
-    public void WithoutItsIdItsLookedForByFolderAndTime()
+    public void UnderAnotherIdItsKnownByItsCommandLine()
     {
-        var watch = Watch(Mine);
-        Assert.Empty(watch.Look(new[] { Running(Other) }, At.AddSeconds(40), id => id == Other)); // named, or being opened by the other app
-        Assert.Empty(watch.Look(new[] { Running(Other, after: -60), Running(Other, folder: @"C:\Projects\else") }, At.AddSeconds(40), _ => false));
-        Assert.Equal(Other, Assert.Single(watch.Look(new[] { Running(Other) }, At.AddSeconds(40), _ => false)).Id);
-
-        var two = Watch(Mine, "cccc3333-0000-4000-8000-000000000003"); // one stranger isn't both of them
-        Assert.Single(two.Look(new[] { Running(Other) }, At.AddSeconds(40), _ => false));
-        Assert.True(two.Any);
+        var watch = Watch(Mine, "cccc3333-0000-4000-8000-000000000003");
+        Assert.Empty(watch.Look(new[] { Running(Other, 7, after: -60) }, At.AddSeconds(4))); // that process is older: its number was used again
+        Assert.Equal((Mine, Other), Assert.Single(watch.Look(new[] { Running(Other, 7) }, At.AddSeconds(4)).Select(o => (o.Session.Id, o.Id))));
+        Assert.True(watch.Any); // the second one is still awaited
     }
 
     [Fact]
     public void OneThatNeverShowsUpIsSaidOnce()
     {
         var watch = Watch(Mine);
-        Assert.Empty(watch.Look(Array.Empty<RunningSession>(), At.AddMinutes(4.9), _ => false));
-        Assert.Null(Assert.Single(watch.Look(Array.Empty<RunningSession>(), At.AddMinutes(5), _ => false)).Id);
-        Assert.Empty(watch.Look(Array.Empty<RunningSession>(), At.AddMinutes(6), _ => false));
+        Assert.Empty(watch.Look(Array.Empty<RunningSession>(), At.AddMinutes(4.9)));
+        Assert.Null(Assert.Single(watch.Look(Array.Empty<RunningSession>(), At.AddMinutes(5))).Id);
+        Assert.Empty(watch.Look(Array.Empty<RunningSession>(), At.AddMinutes(6)));
     }
 }
 

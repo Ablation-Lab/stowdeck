@@ -66,7 +66,8 @@ public sealed class SharedFileTests : IDisposable
         store.Set(A, "Recipe app");
         File.WriteAllText(NamesPath, "{ \"aaaa1111");
         Assert.Equal("Recipe app", store.Get(A));
-        Assert.NotNull(store.Problem);
+        Assert.Contains("with the ones read before", store.Problem);
+        Assert.Contains("without it", new NicknameStore(NamesPath).Problem);
         Assert.Throws<NamesUnreadableException>(() => store.Set(B, "New"));
         Assert.Equal("{ \"aaaa1111", File.ReadAllText(NamesPath));
 
@@ -105,6 +106,43 @@ public sealed class SharedFileTests : IDisposable
         other.Dispose();
         Assert.Equal("New", await change);
         Assert.Equal(2, new NicknameStore(NamesPath).Count);
+    }
+
+    [Fact]
+    public void AFileThatCantBeReplacedIsSaidInPlainWords()
+    {
+        var store = new NicknameStore(NamesPath);
+        store.Set(A, "Recipe app");
+        using (new FileStream(NamesPath, FileMode.Open, FileAccess.Read, FileShare.Read)) // open in another program
+        {
+            var took = Stopwatch.StartNew();
+            Assert.Contains("nicknames.json open", Assert.Throws<SharedFileBusyException>(() => store.Set(B, "New")).Message);
+            Assert.InRange(took.Elapsed.TotalSeconds, 1.5, 4);
+        }
+        File.SetAttributes(NamesPath, FileAttributes.ReadOnly);
+        Assert.Contains("read-only", Assert.Throws<SharedFileBusyException>(() => store.Set(B, "New")).Message);
+        File.SetAttributes(NamesPath, FileAttributes.Normal);
+        Assert.Equal(1, new NicknameStore(NamesPath).Count);
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void NobodyWaitsWhileSessionsAreLookedUp()
+    {
+        var store = new GroupStore(GroupsPath);
+        store.Update(d => GroupRules.Move(d, new[] { new GroupMember(A, @"C:\made-up", "t"), new GroupMember(B, @"C:\made-up", "t") }, GroupRules.Create(d, "Apps", "teal").Id, DateTimeOffset.Now));
+        var looked = new List<string>();
+        SessionInfo? Lookup(string id, string? folder)
+        {
+            looked.Add(id);
+            using var free = DataLock.TryTake(_dir, TimeSpan.Zero);
+            Assert.NotNull(free); // a slow disk here keeps nobody from renaming
+            return new SessionInfo { SessionId = id, FilePath = id, ContinuedIn = id == A ? C : null };
+        }
+        Assert.True(store.KeepInStep(Array.Empty<GroupMember>(), Lookup, DateTimeOffset.Now));
+        Assert.Equal(new[] { C, B }, store.Current.Groups[0].Sessions.Select(s => s.Id));
+        Assert.Equal(looked.Count, looked.Distinct().Count()); // each is looked up once
+        using (DataLock.TryTake(_dir)) Assert.False(store.KeepInStep(Array.Empty<GroupMember>(), (id, _) => new SessionInfo { SessionId = id, FilePath = id }, DateTimeOffset.Now)); // nothing to change: no waiting
     }
 
     [Fact]
@@ -362,6 +400,17 @@ public sealed class RunningSignTests : IDisposable
         Assert.Equal(RunningSign.State.Unclear, Look()); // a later way of sharing
         using var again = RunningSign.Show(_dir, "2.4.0", _sign); // left by the one before, still being read
         Assert.Equal(RunningSign.State.SharesThisFolder, Look());
+    }
+
+    /// <summary>Without it the other app would change nothing while Stowdeck runs, and no other test would notice.</summary>
+    [Fact]
+    public void StowdeckShowsItBeforeItsWindowOpens()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "Stowdeck.sln"))) dir = dir.Parent;
+        var program = File.ReadAllText(Path.Combine(dir!.FullName, "src", "Stowdeck", "Program.cs"));
+        int sign = program.IndexOf("using var sign = RunningSign.Show(AppPaths.DataDir", StringComparison.Ordinal), app = program.IndexOf("new App", StringComparison.Ordinal);
+        Assert.InRange(sign, 1, app);
     }
 
     [Fact]

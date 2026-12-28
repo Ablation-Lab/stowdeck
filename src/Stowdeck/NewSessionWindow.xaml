@@ -18,7 +18,7 @@
 
         <TextBlock Text="Recent project folders" Style="{StaticResource MutedText}" Margin="0,12,0,4"/>
         <Grid>
-            <ListBox x:Name="RecentFolders" Style="{StaticResource RowList}" MaxHeight="190" MinHeight="60"
+            <ListBox x:Name="RecentFolders" Style="{StaticResource RowList}" MaxHeight="136" MinHeight="60"
                      SelectionChanged="RecentFolders_SelectionChanged" MouseDoubleClick="RecentFolders_DoubleClick">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
@@ -53,9 +53,9 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <TextBlock Text="Model" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            <WrapPanel x:Name="ModelChoices" Grid.Column="1" AutomationProperties.Name="Model"/>
-            <TextBlock Grid.Row="1" Text="Effort" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,8,0,0"/>
-            <WrapPanel x:Name="EffortChoices" Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" AutomationProperties.Name="Effort"/>
+            <WrapPanel x:Name="ModelChoices" Grid.Column="1" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+            <TextBlock Grid.Row="1" Text="Effort" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,4,0,0"/>
+            <WrapPanel x:Name="EffortChoices" Grid.Row="1" Grid.Column="1" Margin="0,4,0,0" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle"/>
         </Grid>
         <TextBlock x:Name="ChoiceNote" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"
                    Text="Default leaves it to Claude Code. You can change both in the session with /model and /effort."/>
