@@ -57,7 +57,7 @@ The session names, messages and folders in these screenshots are made-up example
 | **Search** | Filter Current, Recent and Snapshots as you type, by name, folder, group, git branch and notes, and optionally inside the conversations, with the matches highlighted. | [Searching](#searching) |
 | **Clean-up warning** | Sessions in groups and snapshots say when Claude Code is about to delete their conversation. | [Clean-up warning](#clean-up-warning) |
 | **Names** | Give a session your own name. It's shown on every tab and becomes its window or tab title. | [Naming sessions](#naming-sessions) |
-| **New session** | Start a fresh Claude Code session in a recent or chosen folder, optionally named. | [Starting a new session](#starting-a-new-session) |
+| **New session** | Start a fresh Claude Code session in a recent or chosen folder, optionally with a name, a model and an effort level. | [Starting a new session](#starting-a-new-session) |
 | **Project tools** | Each row's **⋯** menu (or a right-click) opens the project's folder, VS Code, GitHub page, Remotion Studio or dev server, showing only what applies. A running Studio or dev server is offered in your browser instead of a second copy. | [Project tools](#project-tools-folder-editor-github-page-or-dev-server) |
 | **Uncommitted work** | A project's folder says when it has uncommitted or unpushed git work, with the details on hover. Checked in the background, so the list never waits. | [Uncommitted and unpushed work](#uncommitted-and-unpushed-work) |
 | **Built-in help** | A **?** button next to Settings (or F1) explains each tab and how to use it, opening on the tab you're on. | [Using Stowdeck](#using-stowdeck) |
@@ -128,7 +128,7 @@ Building from source needs the [.NET 10 SDK](https://dotnet.microsoft.com/downlo
 2. Close Stowdeck: right-click its tray icon and choose **Exit**, or close the window.
 3. Delete the app folder, `%LOCALAPPDATA%\Programs\Stowdeck`.
 4. Delete the skill folder, `%USERPROFILE%\.claude\skills\stowdeck`.
-5. Optionally, delete `%APPDATA%\Stowdeck`, which holds your snapshots, session names, settings, logs and cache (the `cache` folder holds Microsoft's .NET release information for the footer).
+5. Optionally, delete `%APPDATA%\Stowdeck`, which holds your snapshots, groups, session names, settings, logs and cache (the `cache` folder holds Microsoft's .NET release information for the footer). Keep it if you use Stowdeck Building: it keeps its names and groups there too.
 
 **Developing:** run `dotnet build`, then `dotnet test`. The development build is at `src\Stowdeck\bin\Debug\net10.0-windows\win-x64\Stowdeck.exe`. For everyday use, install it with `install.cmd`. You can also run `install.ps1` directly (`powershell -ExecutionPolicy Bypass -File install.ps1`). Without `-Interactive` it doesn't prompt; it stops with a message if Stowdeck is running. To build the three release downloads (installer, portable zip and single exe) into `installer\out`, run `powershell -ExecutionPolicy Bypass -File installer\build.ps1` on a clean working tree; it needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) and prints each file's size and SHA-256. To test install, upgrade and uninstall without touching your own install, build test installers with `installer\build.ps1 -UpgradeTest` (they go in `installer\out\test`) and run `installer\test-upgrade.ps1`.
 
@@ -182,11 +182,11 @@ A group is a named, coloured set of sessions and terminals. It stays until you d
 - If a closed session's conversation file has gone, the row says **Can't resume: its conversation file has gone** and its button is **Remove**, which takes it out of the group.
 - **Save** saves just that group as a [snapshot](#snapshots-save-and-open-a-set-of-sessions).
 - The heading's **⋯** menu has **Rename and edit…**, **Move up**, **Move down** and **Delete group…**. Deleting a group asks first, and never touches its sessions: open windows stay open and every conversation is kept.
-- When a session continues under a new ID, the new one takes its place in the group.
+- When a session continues under a new ID, the new one takes its place in the group, and keeps the name you gave it.
 
 **In Windows Terminal,** each group opens in its own window, with a tab per session in the group's colour. See [Settings](#settings).
 
-Groups are kept in `%APPDATA%\Stowdeck\groups.json`. If that file can't be read, Stowdeck says so, shows no groups and leaves the file as it is until you've corrected or moved it. If just one group in it can't be used, that one is left out, with a message, and stays in the file.
+Groups are kept in `%APPDATA%\Stowdeck\groups.json`. If that file can't be read, Stowdeck says so, goes on showing the groups it read before, and leaves the file as it is until you've corrected or moved it. If just one group in it can't be used, that one is left out, with a message, and stays in the file.
 
 ### Showing an open session
 
@@ -208,7 +208,7 @@ The same steps work on the Current, Recent and Snapshots tabs.
 2. Click **Open**, double-click the row, or select it and press Enter.
 3. The session opens in its project folder and runs `claude --resume <session-id>`, so you're back in the same conversation. It opens as a PowerShell window or a Windows Terminal tab, depending on [Settings](#settings). If you've named the session, the window or tab is titled with that name.
 
-To open a second window on a session that's already open, choose **Open a second copy…** in its **⋯** menu. You're asked first, and Enter cancels, because two windows writing to one conversation can mix up its history.
+To open a second window on a session that's already open, choose **Open a second copy…** in its **⋯** menu. You're asked first, and Enter cancels, because two windows writing to one conversation can mix up its history. You're asked too if the session was opened less than a minute ago, here, through Claude or by Stowdeck Building, and can't be seen running yet.
 
 When a session is skipped, a message lists it with the reason. The reasons are:
 - No folder was recorded for it.
@@ -237,6 +237,8 @@ Give any session your own name, so it's easy to spot, for example "Login fix" in
 
 Names are stored only in Stowdeck's own file, `%APPDATA%\Stowdeck\nicknames.json`, keyed by session ID. Claude Code's files are never changed. A snapshot keeps the name each session had when you saved it. A row needs a session ID to be named, so *unmatched* rows can't be.
 
+If that file can't be read, because it's damaged or another program has it open, Stowdeck says so above the list on the Current tab. It goes on showing the names it read before, and never writes over the file. When a conversation goes on under a new ID, your name for it goes along.
+
 Names you give a session inside Claude Code itself (its rename command, or `claude --name`) are already shown as that session's title.
 
 ### Starting a new session
@@ -246,8 +248,9 @@ Names you give a session inside Claude Code itself (its rename command, or `clau
    - Click one under **Recent project folders** (folders of running and recent sessions), or
    - Click **Browse…** to choose any folder, or type its full path.
 3. Optionally, type a **Name**.
-4. Click **Start**. A fresh Claude Code session starts in that folder, as a PowerShell window or Windows Terminal tab depending on [Settings](#settings).
-5. If you gave a name, the window or tab is titled with it. As soon as the new session appears under **Current** (usually within a few seconds), the name is attached to it, just as if you'd renamed it.
+4. Optionally, choose a **Model** (Fable, Opus, Sonnet or Haiku: the latest of each, as Claude Code picks it) and an **Effort** (Low to Max). **Default** leaves it to Claude Code. If the model doesn't have the effort level you chose, Claude Code uses the next lower one it does. If the environment variable `CLAUDE_CODE_EFFORT_LEVEL` is set, it wins, and the box says so.
+5. Click **Start**. A fresh Claude Code session starts in that folder, as a PowerShell window or Windows Terminal tab depending on [Settings](#settings).
+6. If you gave a name, the window or tab is titled with it, and the session has it as soon as it appears under **Current** (usually within a few seconds). If it hasn't appeared after five minutes, Stowdeck says so: it may be waiting for an answer in its window.
 
 If the folder doesn't exist, the dialog says so and nothing starts.
 
@@ -631,7 +634,7 @@ To remove it: delete the entry from `claude_desktop_config.json`, or run `claude
 
 **What it can do**
 - The three list tools are marked read-only. Claude Desktop and Claude Code ask you before using `save_snapshot`, `open_app` or `open_session`, unless you've chosen to always allow them.
-- `open_session` takes only a session ID, which must be a GUID. The folder comes from Claude Code's own record of that conversation, never from the request, and it's checked the same way **Open** checks it: the conversation must belong to that folder, and the folder must still exist. A session that's already running isn't opened a second time.
+- `open_session` takes only a session ID, which must be a GUID. The folder comes from Claude Code's own record of that conversation, never from the request, and it's checked the same way **Open** checks it: the conversation must belong to that folder, and the folder must still exist. A session that's already running, or was opened less than a minute ago, isn't opened a second time.
 - `open_session` and `open_app` go through the same gatekeeper and launch code as the app's **Open** button, and are logged in the [launch log](#safety) as `MCP: open session` or `MCP: open app`.
 - Notes and names are cleaned of control and invisible characters and capped (1,000 and 80 characters). Arguments the tools don't define are refused.
 - Opening a whole snapshot or group, and anything to do with other terminals, stays in the app.
@@ -657,7 +660,9 @@ To remove it: delete the entry from `claude_desktop_config.json`, or run `claude
 | Unregistered processes | `claude.exe` processes with no registry entry are still shown as *unmatched*, with their folder read from the process when Windows allows it. Elevated processes show "folder unknown". |
 | Session details | `%USERPROFILE%\.claude\projects\<encoded-folder>\<sessionId>.jsonl`. The app reads the `cwd`, `timestamp`, user messages, the model, effort and input token counts of replies, and the `ai-title`, `custom-title`, `last-prompt` and `continued-in` records. Files are append-only, so each one is parsed incrementally and cached. For a transcript over 8 MB, the first look reads only the first 256 KB and the last 1 MB. |
 | Folder checks | Done off the UI thread and cached, so an offline network drive can't freeze the window. |
-| Opening sessions | **PowerShell window:** `conhost.exe powershell -NoExit -EncodedCommand …`. Starting through conhost keeps it a real PowerShell window even when Windows' default terminal is Windows Terminal. **Windows Terminal tab:** `wt -w <window> new-tab -d <folder> powershell -NoExit -EncodedCommand …`. A group's window is `stowdeck-g-` and the group's id, and its tabs get `--tabColor` with one of six fixed colours. Both run `claude --resume <id>` in the session's folder. |
+| Opening sessions | **PowerShell window:** `conhost.exe powershell -NoExit -EncodedCommand …`. Starting through conhost keeps it a real PowerShell window even when Windows' default terminal is Windows Terminal. **Windows Terminal tab:** `wt -w <window> new-tab -d <folder> powershell -NoExit -EncodedCommand …`. A group's window is `stowdeck-g-` and the group's id, and its tabs get `--tabColor` with one of six fixed colours. Both run `claude --resume <id>` in the session's folder. A new session runs `claude --session-id <id>`, with an ID Stowdeck makes, and `--model` and `--effort` if you chose them. |
+| Opening a session once | Before anything is opened, its session ID is marked with a small file in `%APPDATA%\Stowdeck\opening`. The window, the MCP connector and Stowdeck Building all look for it first. A mark counts for a minute, or until the session is seen running. |
+| Sharing names and groups | `nicknames.json` and `groups.json` can be changed by more than one program. Each change is made while holding `shared.lock` in the same folder, from reading the file to swapping in the new one. If the lock isn't free within two seconds, nothing is changed and you're told. While its window is open or in the tray, Stowdeck says which folder it uses in a small piece of named memory, `Local\Stowdeck.Sign`. |
 | Groups | `%APPDATA%\Stowdeck\groups.json`: each group's id, name, colour, order, folder rules, session IDs and terminals. Written to a temporary file first and then swapped in. Unknown fields and entries that can't be used are written back as they were, and a change is made to the file as it is now, so your own edits aren't lost. |
 | Showing a window | The console window owned by the session's own process or the nearest one above it. For a Windows Terminal tab, that's a hidden window whose owner is the Terminal window the tab is in. |
 | Snapshots | Readable JSON in `%APPDATA%\Stowdeck\snapshots\`, with an optional note for the whole snapshot and per-session notes. |
@@ -694,7 +699,7 @@ To remove it: delete the entry from `claude_desktop_config.json`, or run `claude
 - **No command injection.**
   - Folder names, session names, titles and notes are never parsed as commands.
   - A group's name never reaches a command line. A launch knows only the group's id, which must be exactly 8 characters from a-z and 0-9, and its colour, which is always one of six fixed values. A test opens a group called `"; calc & $(calc)` and checks every process that would start.
-  - Each window or tab runs a base64 `-EncodedCommand` script. Its only dynamic values are single-quoted PowerShell literals, with every quote character doubled (including Unicode ‘ ’ quotes), and a session ID that must parse as a GUID. A session name reaches the window title only as such a literal.
+  - Each window or tab runs a base64 `-EncodedCommand` script. Its only dynamic values are single-quoted PowerShell literals, with every quote character doubled (including Unicode ‘ ’ quotes), and a session ID that must parse as a GUID. The model and effort for a new session are words from two fixed lists. A session name reaches the window title only as such a literal.
   - Windows Terminal tab titles are reduced to letters, digits, spaces and harmless punctuation, never `;`, `%`, quotes or backslashes. A title starting with `-` gets a `_` in front, so wt can't read it as one of its options.
   - A folder containing `;` or `%` is not passed to `-d` at all, because wt splits on `;` and expands `%VAR%`.
   - Session names are cleaned of control and invisible characters and capped at 80 characters. Notes are never passed to any process.

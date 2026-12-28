@@ -200,6 +200,7 @@ public static class HelpContent
                 new("Start a new session", new[]
                 {
                     "Click **New session…**, pick a recent folder or **Browse…** for one, optionally give it a name, and click **Start**.",
+                    "**Model** and **Effort** are up to Claude Code unless you choose them here. You can change both in the session with /model and /effort.",
                 }),
             }),
 
