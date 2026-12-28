@@ -243,20 +243,15 @@ public partial class MainWindow
         var box = new GroupWindow(group, Candidates(group, Array.Empty<object>(), data), group.Colour, RuleElsewhere(data, group));
         if (IsVisible) box.Owner = this;
         if (!ShowGroupBox(box)) return;
-        bool found = false;
+        var edit = box.Changes;
+        string? saved = null;
         if (ChangeGroups(d =>
             {
-                if (d.Find(id) is not { } g) return false;
-                found = true;
-                g.Name = box.GroupName;
-                if (box.Colour != GroupColours.Resolve(g.Colour)) g.Colour = box.Colour;
-                GroupRules.Move(d, box.Unticked.Select(c => c.Member), null, DateTimeOffset.Now);
-                // Only the newly ticked: one a folder rule added stays rule-added unless you move it yourself.
-                GroupRules.Move(d, box.Ticked.Select(c => c.Member).Where(m => GroupRules.GroupOf(d, m.Id) != g), id, DateTimeOffset.Now);
-                GroupRules.ChangeFolders(d, g, box.AddedFolders, box.RemovedFolders, DateTimeOffset.Now); // only what you changed in the box
-                return true;
+                bool found = GroupRules.Edit(d, id, edit, DateTimeOffset.Now);
+                saved = found ? d.Find(id)!.Name : null;
+                return found;
             }))
-            SetAllStatus(found ? $"Saved {box.GroupName}" : "That group isn't there any more");
+            SetAllStatus(saved != null ? $"Saved {saved}" : "That group isn't there any more");
     }
 
     /// <summary>The sessions the box offers: the group's own first, then what's selected and everything open.</summary>

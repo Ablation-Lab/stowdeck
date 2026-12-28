@@ -28,6 +28,30 @@ public sealed class GroupRulesTests
 
     private string? Where(string id) => GroupRules.GroupOf(_data, id)?.Name;
 
+    /// <summary>The group box was open while the other app changed the same groups.</summary>
+    [Fact]
+    public void OnlyWhatYouChangedInTheBoxIsSaved()
+    {
+        var (g, other) = (Group("G", @"C:\a"), Group("Other"));
+        GroupRules.Move(_data, new[] { Open(A), Open(B) }, g.Id, T);
+        // Meanwhile: renamed, given another colour, A moved away, and a folder added to its rule.
+        (g.Name, g.Colour) = ("Billing", "amber");
+        GroupRules.Move(_data, new[] { Open(A) }, other.Id, T);
+        GroupRules.ChangeFolders(_data, g, new[] { @"C:\b" }, Array.Empty<string>(), T);
+        var nothing = new GroupEdit(null, null, Array.Empty<GroupMember>(), Array.Empty<GroupMember>(), Array.Empty<string>(), Array.Empty<string>());
+
+        Assert.True(GroupRules.Edit(_data, g.Id, nothing with { Colour = "teal" }, T));
+        Assert.Equal(("Billing", "teal", "Other", "Billing"), (g.Name, g.Colour, Where(A), Where(B)));
+        Assert.Equal(new[] { @"C:\a", @"C:\b" }, g.Folders.Select(f => f.Path));
+
+        GroupRules.Edit(_data, g.Id, nothing with { Removed = new[] { Open(A), Open(B) } }, T); // unticked both
+        Assert.Equal(("Other", null), (Where(A), Where(B))); // A isn't in this group any more, so it stays where it was put
+        GroupRules.Edit(_data, g.Id, nothing with { Name = "Mine", Added = new[] { Open(A), Open(C) }, RemovedFolders = new[] { @"C:\a" } }, T);
+        Assert.Equal(("Mine", "Mine", "Mine"), (g.Name, Where(A), Where(C)));
+        Assert.Equal(new[] { @"C:\b" }, g.Folders.Select(f => f.Path));
+        Assert.False(GroupRules.Edit(_data, "gone", nothing, T));
+    }
+
     [Fact]
     public void AFolderRuleAddsNewSessionsInExactlyThatFolder()
     {

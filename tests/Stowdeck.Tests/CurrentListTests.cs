@@ -344,6 +344,16 @@ public sealed class GroupWindowTests : IDisposable
         Assert.Equal(new[] { (G(2), "folder"), (G(3), "hand") }, g.Sessions.Select(s => (s.Id, s.AddedBy)));
         Assert.Equal(DateTimeOffset.Parse("2026-01-01T00:00:00Z"), g.Folders[0].Since);
 
+        w.ShowGroupBox = box => // the other app changes the group while the box is open
+        {
+            Groups.Update(d => { var o = GroupRules.Create(d, "Other", "teal"); d.Find(id)!.Name = "Billing"; return GroupRules.Move(d, new[] { new GroupMember(G(3), Folder(3), "t") }, o.Id, DateTimeOffset.Now); });
+            box.ColourList.Items.Cast<GroupWindow.ColourChoice>().ToList().ForEach(c => c.IsChecked = c.Key == "amber");
+            return true;
+        };
+        Click(Item(w.BuildGroupMenu(w.CurrentList.Items.OfType<GroupHeadingRow>().First()), "Rename and edit…"));
+        await Settle(w);
+        Assert.Equal(("Billing", "amber", "Other"), (Groups.Current.Find(id)!.Name, Groups.Current.Find(id)!.Colour, GroupRules.GroupOf(Groups.Current, G(3))?.Name));
+
         w.ShowGroupBox = _ => false; // Cancel
         var before = File.ReadAllText(Groups.FilePath);
         Click(Item(w.BuildGroupMenu(w.CurrentList.Items.OfType<GroupHeadingRow>().First()), "Rename and edit…"));

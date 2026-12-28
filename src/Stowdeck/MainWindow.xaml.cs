@@ -1077,8 +1077,14 @@ public partial class MainWindow : Window
             Ask(Message.Note("This session can't be named yet", "It has no session ID. A new or unmatched session gets one once Claude Code registers it."));
             return;
         }
-        var dlg = new InputDialog("Rename session", "Name (leave empty to go back to the session's own title):", _names.Get(id) ?? n.MainLabel) { Owner = this };
+        var before = _names.Get(id);
+        var dlg = new InputDialog("Rename session", "Name (leave empty to go back to the session's own title):", before ?? n.MainLabel) { Owner = this };
         if (dlg.ShowDialog() != true) return;
+        if (dlg.Value == (before ?? n.MainLabel) && _names.Get(id) != before)
+        {
+            SetAllStatus("Not renamed: it got another name in the meantime"); // and you didn't type one
+            return;
+        }
         SetNickname(id, dlg.Value);
     }
 

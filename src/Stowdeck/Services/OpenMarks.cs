@@ -18,8 +18,10 @@ public sealed class OpenMarks(string? dataDir = null, string by = "Stowdeck", Fu
 {
     public const string FolderName = "opening";
     public static readonly TimeSpan Lasts = TimeSpan.FromSeconds(60);
+    /// <summary>A clock is set right by a little now and then. A mark from further in the future is from before it was put back, and doesn't count.</summary>
+    private static readonly TimeSpan Ahead = TimeSpan.FromSeconds(5);
 
-    public sealed record Mark(string By, DateTimeOffset At);
+    public sealed record Mark(string By, DateTimeOffset At, int Pid = 0);
 
     private readonly string _data = dataDir ?? AppPaths.DataDir;
     private readonly Func<DateTimeOffset> _now = clock ?? (() => DateTimeOffset.UtcNow);
@@ -29,6 +31,8 @@ public sealed class OpenMarks(string? dataDir = null, string by = "Stowdeck", Fu
     /// <summary>For a folder that can't be written to: at least this program doesn't open one twice.</summary>
     private static readonly ConcurrentDictionary<string, Mark> Own = new(StringComparer.OrdinalIgnoreCase);
     private string OwnKey(string id) => _data + "|" + id;
+    /// <summary>What was marked here, and the mark that was there before (you were asked, and wanted a second one).</summary>
+    private readonly ConcurrentDictionary<string, (Mark Mine, Mark? Before)> _taken = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The mark on a session, if it was opened less than a minute ago.</summary>
     public Mark? Find(string? sessionId)
@@ -49,7 +53,7 @@ public sealed class OpenMarks(string? dataDir = null, string by = "Stowdeck", Fu
     {
         if (sessions.Any(s => !SessionStore.IsValidSessionId(s.Id))) throw new ArgumentException("Not a session ID.", nameof(sessions));
         var refused = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var mine = new Mark(by, _now());
+        var mine = new Mark(by, _now(), Environment.ProcessId);
         int done = 0;
         try
         {
@@ -64,8 +68,10 @@ public sealed class OpenMarks(string? dataDir = null, string by = "Stowdeck", Fu
             for (; done < sessions.Count; done++)
             {
                 var (id, again) = sessions[done];
-                if (!again && Find(id) is { } theirs) refused[id] = Taken(theirs);
-                else File.WriteAllText(FileOf(id), JsonSerializer.Serialize(new { by = mine.By, pid = Environment.ProcessId, at = mine.At }), new UTF8Encoding(false));
+                var before = Find(id);
+                if (!again && before != null) { refused[id] = Taken(before); continue; }
+                Save(id, mine);
+                _taken[id] = (mine, before);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -74,15 +80,25 @@ public sealed class OpenMarks(string? dataDir = null, string by = "Stowdeck", Fu
             LaunchGuard.LogEvent("DATA", "couldn't mark a session as being opened: " + ex.Message);
             foreach (var (id, again) in sessions.Skip(done))
                 if (!again && Find(id) is { } own) refused[id] = Taken(own);
-                else Own[OwnKey(id)] = mine;
+                else { Own[OwnKey(id)] = mine; _taken[id] = (mine, null); }
         }
         return refused;
     }
 
     private static string Taken(Mark mark) => $"{mark.By} opened it less than a minute ago, and it's probably still starting";
 
-    /// <summary>It didn't open after all: the mark goes, so it can be tried again straight away.</summary>
-    public void Release(string sessionId) => Remove(sessionId, _ => true);
+    private void Save(string id, Mark mark) =>
+        File.WriteAllText(FileOf(id), JsonSerializer.Serialize(new { by = mark.By, pid = mark.Pid, at = mark.At }), new UTF8Encoding(false));
+
+    /// <summary>
+    /// It didn't open after all: the mark goes, so it can be tried again straight away. Only the one taken here: somebody
+    /// else's stays, and one that was there before is put back.
+    /// </summary>
+    public void Release(string sessionId)
+    {
+        if (sessionId != null && _taken.TryRemove(sessionId, out var taken))
+            Remove(sessionId, m => m.At == taken.Mine.At && m.Pid == taken.Mine.Pid, taken.Before);
+    }
 
     /// <summary>
     /// These were seen running, so from now on that says enough, and closing one lets it be opened again at once. A mark
@@ -94,21 +110,22 @@ public sealed class OpenMarks(string? dataDir = null, string by = "Stowdeck", Fu
             if (Find(id) is { } mark && mark.At < looked) Remove(id, m => m.At < looked);
     }
 
-    private void Remove(string sessionId, Func<Mark, bool> which)
+    private void Remove(string sessionId, Func<Mark, bool> which, Mark? putBack = null)
     {
         if (!SessionStore.IsValidSessionId(sessionId)) return;
-        Own.TryRemove(OwnKey(sessionId), out _);
+        if (Own.TryGetValue(OwnKey(sessionId), out var own) && which(own)) Own.TryRemove(OwnKey(sessionId), out _);
         try
         {
             if (!File.Exists(FileOf(sessionId))) return;
             using var held = DataLock.TryTake(_data);
-            if (held != null && Read(FileOf(sessionId)) is { } mark && which(mark)) File.Delete(FileOf(sessionId));
+            if (held == null || Read(FileOf(sessionId)) is not { } mark || !which(mark)) return;
+            if (putBack != null && Counts(putBack.At)) Save(sessionId, putBack);
+            else File.Delete(FileOf(sessionId));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // it stops counting by itself
     }
 
-    /// <summary>A minute either way: a mark from the future (the clock was put back) doesn't count for ever.</summary>
-    private bool Counts(DateTimeOffset at) => (_now() - at).Duration() < Lasts;
+    private bool Counts(DateTimeOffset at) => _now() - at is var age && age < Lasts && age > -Ahead;
 
     private static Mark? Read(string file)
     {
@@ -119,7 +136,8 @@ public sealed class OpenMarks(string? dataDir = null, string by = "Stowdeck", Fu
             {
                 using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var json = JsonDocument.Parse(fs);
-                return new Mark(NicknameStore.Clean(json.RootElement.GetProperty("by").GetString()) ?? "Another program", json.RootElement.GetProperty("at").GetDateTimeOffset());
+                return new Mark(NicknameStore.Clean(json.RootElement.GetProperty("by").GetString()) ?? "Another program", json.RootElement.GetProperty("at").GetDateTimeOffset(),
+                    json.RootElement.TryGetProperty("pid", out var pid) && pid.ValueKind == JsonValueKind.Number && pid.TryGetInt32(out var n) ? n : 0);
             }
             catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or IOException)
             {

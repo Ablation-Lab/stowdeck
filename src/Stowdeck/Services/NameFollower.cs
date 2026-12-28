@@ -32,13 +32,11 @@ public sealed class NameFollower(NicknameStore names, Func<string, SessionInfo?>
             {
                 _next = (_next + 1) % named.Count;
                 var (id, before) = named[_next];
-                if (open.Contains(id)) continue; // you're still in it
+                if (before != null || open.Contains(id)) continue; // handed on already, or you're still in it
                 if (_missing.TryGetValue(id, out var at) && _now() - at < MissingAgainAfter) continue;
                 if (lookup(id) == null) { _missing[id] = _now(); continue; }
                 _missing.Remove(id);
-                // Handed on already, to any step on the way: from there that one's own name goes on, not this older one.
                 if (GroupRules.Continuations(id, null, open, (next, _) => lookup(next)) is not { Count: > 0 } went) continue;
-                if (went.Contains(before, StringComparer.OrdinalIgnoreCase)) continue;
                 if (names.HandOn(id, went[^1])) handedOn++;
             }
             return handedOn;

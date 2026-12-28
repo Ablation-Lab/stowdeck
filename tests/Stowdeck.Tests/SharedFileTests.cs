@@ -86,7 +86,7 @@ public sealed class SharedFileTests : IDisposable
             Assert.Null(store.Get(A)); // not known yet…
             Assert.NotNull(store.Problem);
             var took = Stopwatch.StartNew();
-            Assert.Throws<NamesUnreadableException>(() => store.Set(B, "New"));
+            Assert.Contains("nicknames.json open", Assert.Throws<SharedFileBusyException>(() => store.Set(B, "New")).Message);
             Assert.InRange(took.Elapsed.TotalSeconds, 1.5, 4);
         }
         Assert.Equal("Recipe app", store.Get(A)); // …and there as soon as it can be read
@@ -124,6 +124,23 @@ public sealed class SharedFileTests : IDisposable
         File.SetAttributes(NamesPath, FileAttributes.Normal);
         Assert.Equal(1, new NicknameStore(NamesPath).Count);
         Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+
+        File.Delete(Path.Combine(_dir, DataLock.FileName));
+        Directory.CreateDirectory(Path.Combine(_dir, DataLock.FileName)); // the lock can't be made at all
+        Assert.Contains(_dir, Assert.Throws<SharedFileBusyException>(() => store.Set(B, "New")).Message);
+    }
+
+    /// <summary>Some editors save in two steps: the old file goes, and a moment later the new one is there.</summary>
+    [Fact]
+    public async Task AFileThatsGoneForAMomentIsNotAnEmptyOne()
+    {
+        new NicknameStore(NamesPath).Set(A, "Recipe app");
+        File.Move(NamesPath, NamesPath + ".editor");
+        var change = Task.Run(() => new NicknameStore(NamesPath).Set(B, "New")); // the first thing this program does
+        await Task.Delay(40);
+        File.Move(NamesPath + ".editor", NamesPath);
+        await change;
+        Assert.Equal(2, new NicknameStore(NamesPath).Count);
     }
 
     [Fact]
@@ -294,7 +311,10 @@ public sealed class SharedFileTests : IDisposable
         Assert.False(File.Exists(NamesPath));
         why = null;
         names.Set(A, "x");
-        Assert.Equal((3, "x"), (asked, names.Get(A)));
+        Assert.Equal((4, "x"), (asked, names.Get(A))); // before the change, and right before it's written
+        Assert.Contains("started meanwhile", Assert.Throws<InvalidOperationException>(() => groups.Update(_ => { why = "it started meanwhile"; return true; })).Message);
+        Assert.False(File.Exists(GroupsPath));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
     }
 
     [Fact]
@@ -324,15 +344,46 @@ public sealed class SharedFileTests : IDisposable
         store.Set(A, "Recipes"); // nor does renaming the old one bring it back
         Assert.False(store.HandOn(A, B));
 
+        Assert.False(store.HandOn(A, C)); // nor by way of a later step
+        Assert.False(store.HandOn(B, C)); // nothing to hand on
+        Assert.False(store.HandOn(A, A));
+        Assert.Equal((A, B), Assert.Single(store.Named()));
+    }
+
+    [Fact]
+    public void ANameOfItsOwnStaysWhenAnotherWouldBeHandedOn()
+    {
+        var store = new NicknameStore(NamesPath);
+        store.Set(A, "Recipe app");
         store.Set(C, "Named by you");
-        Assert.False(store.HandOn(A, C)); // a name of its own stays
+        Assert.False(store.HandOn(A, C));
         Assert.Equal("Named by you", store.Get(C));
         store.Clear(C);
         Assert.False(store.HandOn(A, C));
         Assert.Null(store.Get(C));
-        Assert.False(store.HandOn(B, C)); // nothing to hand on
-        Assert.False(store.HandOn(A, A));
-        Assert.Equal((A, C), Assert.Single(store.Named()));
+    }
+
+    /// <summary>A went on as B and then as C. One app goes to the end at once, the other step by step, and you clear a name in between.</summary>
+    [Fact]
+    public void AClearedNameStaysClearedWhicheverAppHandsOnAndInWhichOrder()
+    {
+        foreach (var steps in new[] { "AC -C AB BC", "AB -B AC AB BC", "AB BC -C AC AB BC", "AC -C AC AB" })
+        {
+            File.Delete(NamesPath);
+            var (stowdeck, building) = (new NicknameStore(NamesPath), new NicknameStore(NamesPath));
+            string Id(char c) => c == 'A' ? A : c == 'B' ? B : C;
+            stowdeck.Set(A, "Recipe app");
+            char cleared = ' ';
+            int turn = 0;
+            foreach (var step in steps.Split(' '))
+            {
+                var store = turn++ % 2 == 0 ? stowdeck : building;
+                if (step[0] == '-') { Assert.Equal("Recipe app", store.Get(Id(cleared = step[1]))); store.Clear(Id(cleared)); }
+                else store.HandOn(Id(step[0]), Id(step[1]));
+                if (cleared != ' ') Assert.True(store.Get(Id(cleared)) == null && (cleared == 'B' ? store.Get(C) == null : true), steps + " at " + step);
+            }
+            Assert.Equal("Recipe app", stowdeck.Get(A));
+        }
     }
 
     // ------------------------------------------------------------------ the move from the old name
@@ -366,7 +417,39 @@ public sealed class RunningSignTests : IDisposable
     private readonly string _sign = @"Local\Stowdeck.Test." + Guid.NewGuid().ToString("N"), _instance = @"Local\Stowdeck.Test." + Guid.NewGuid().ToString("N");
     public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
 
-    private RunningSign.State Look(string? dir = null) => RunningSign.Look(dir ?? _dir, _sign, _instance);
+    private RunningSign.State Look(string? dir = null) => RunningSign.Look(dir ?? _dir, _sign, _instance, TimeSpan.FromMilliseconds(50));
+
+    [Fact]
+    public async Task OneThatsJustStartingIsNotTakenForAnOldOne()
+    {
+        using var mutex = new Mutex(true, _instance);
+        var looking = Task.Run(() => RunningSign.Look(_dir, _sign, _instance)); // as Stowdeck Building does
+        await Task.Delay(300); // the slowest start in the trial
+        using var sign = RunningSign.Show(_dir, "2.4.0", _sign);
+        Assert.Equal(RunningSign.State.SharesThisFolder, await looking);
+    }
+
+    [Fact]
+    public void TheSameFolderByAnotherWayIsTheSameFolder()
+    {
+        Directory.CreateDirectory(_dir);
+        Directory.CreateDirectory(_dir + "-other");
+        var link = _dir + "-link";
+        try
+        {
+            using var sign = RunningSign.Show(_dir, "2.4.0", _sign);
+            using (var made = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{_dir}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!) made.WaitForExit();
+            Assert.True(Directory.Exists(link));
+            Assert.Equal(RunningSign.State.SharesThisFolder, Look(link));
+            Assert.Equal(RunningSign.State.SharesThisFolder, Look(@"\\?\" + _dir));
+            Assert.Equal(RunningSign.State.AnotherFolder, Look(_dir + "-other"));
+        }
+        finally
+        {
+            if (Directory.Exists(link)) Directory.Delete(link); // the link only
+            Directory.Delete(_dir + "-other");
+        }
+    }
 
     [Fact]
     public void ItSaysWhetherStowdeckRunsAndWithWhichFolder()
@@ -446,7 +529,9 @@ public sealed class OpenMarksTests : IDisposable
         Assert.Null(building.Find(A));
         Assert.Null(building.Take(A));
         Assert.Single(Directory.GetFiles(Path.Combine(_dir, OpenMarks.FolderName))); // the old ones are cleared
-        _now -= TimeSpan.FromDays(1); // the clock was put back
+        _now -= TimeSpan.FromSeconds(3); // the clock was set right by a little
+        Assert.NotNull(stowdeck.Find(A));
+        _now -= TimeSpan.FromSeconds(30); // it was put back
         Assert.Null(stowdeck.Take(A));
         Assert.Throws<ArgumentException>(() => stowdeck.Take(@"..\..\x"));
     }
@@ -470,6 +555,14 @@ public sealed class OpenMarksTests : IDisposable
         stowdeck.Take(A);
         stowdeck.Release(A);
         Assert.Null(building.Take(A));
+        _now += TimeSpan.FromSeconds(1);
+        stowdeck.Release(A); // took none this time
+        Assert.Equal("Stowdeck Building", stowdeck.Find(A)?.By);
+        Assert.Null(stowdeck.Take(A, again: true)); // a second one, which doesn't open
+        stowdeck.Release(A);
+        Assert.Equal(("Stowdeck Building", _now.AddSeconds(-1)), (stowdeck.Find(A)?.By, stowdeck.Find(A)?.At)); // the first one still is
+        building.Release(A);
+        Assert.Null(stowdeck.Take(A));
 
         var looked = _now;
         _now += TimeSpan.FromSeconds(5);

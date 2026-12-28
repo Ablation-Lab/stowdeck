@@ -45,7 +45,7 @@ internal sealed class SharedFile<T>(string path, string what, Func<T> none, Func
     private const long MaxBytes = 4 * 1024 * 1024;
     private readonly record struct Stamp(bool Exists, DateTime Written, long Length);
     /// <summary>One look at the file: its content, or a problem. <paramref name="Again"/>: it may well be readable in a moment.</summary>
-    private readonly record struct Reading(DateTime At, Stamp Stamp, T? Content, string? Problem, bool Again);
+    private readonly record struct Reading(DateTime At, Stamp Stamp, T? Content, string? Problem, bool Again, bool InUse = false);
 
     private readonly object _gate = new(); // for the fields below. Nothing is written while holding it
     private T _content = none();
@@ -90,17 +90,20 @@ internal sealed class SharedFile<T>(string path, string what, Func<T> none, Func
     public bool Update(Func<T, bool> change)
     {
         long until = Environment.TickCount64 + (long)DataLock.Patience.TotalMilliseconds;
-        using var held = DataLock.TryTake(Dir) ?? throw new SharedFileBusyException($"Another program is changing your {what} right now, so this wasn't saved. Try again.");
-        if (whyNot?.Invoke() is { } reason) throw new InvalidOperationException(reason);
-        while (true)
+        using var held = TakeLock();
+        ThrowIfNot();
+        for (bool first = true; ; first = false)
         {
             // Always read here, even if the file looks the same: two changes in one tick of the clock look alike.
             var now = Read();
+            // An editor may save in two steps, with no file for a moment in between.
+            for (int i = 0; first && i < 5 && !now.Stamp.Exists && now.Problem == null; i++) { Thread.Sleep(20); now = Read(); }
             while (now.Again && Environment.TickCount64 < until) { Thread.Sleep(15); now = Read(); }
             T copy;
             lock (_gate)
             {
                 Take(now);
+                if (now.InUse) throw new SharedFileBusyException($"Another program has {Name} open, so this wasn't saved. Try again.");
                 if (_problem != null) throw unreadable(_problem);
                 copy = Copy(_content);
             }
@@ -121,6 +124,22 @@ internal sealed class SharedFile<T>(string path, string what, Func<T> none, Func
             // Somebody who doesn't know the lock (you, in an editor) changed the file meanwhile: start again from what's there.
             if (Environment.TickCount64 >= until) throw new SharedFileBusyException($"{Name} keeps changing, so it wasn't saved. Try again.");
         }
+    }
+
+    private DataLock TakeLock()
+    {
+        DataLock? held;
+        try { held = DataLock.TryTake(Dir); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new SharedFileBusyException($"Nothing can be written in {Dir}, so this wasn't saved. ({ex.Message})", ex);
+        }
+        return held ?? throw new SharedFileBusyException($"Another program is changing your names or groups right now, so this wasn't saved. Try again.");
+    }
+
+    private void ThrowIfNot()
+    {
+        if (whyNot?.Invoke() is { } reason) throw new InvalidOperationException(reason);
     }
 
     private T Copy(T content) => parse(format(content));
@@ -170,7 +189,7 @@ internal sealed class SharedFile<T>(string path, string what, Func<T> none, Func
             if (!now.Exists) return new(at, now, null, null, false);
             if (now.Length > MaxBytes) throw new JsonException("it's larger than 4 MB");
             byte[] bytes;
-            // Shared with everybody, so a look here never stops somebody else from swapping in a new one.
+            // Shared with everybody. Windows still can't swap in a new one while it's open, so it's read in one go and closed.
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 bytes = new byte[Math.Min(fs.Length, MaxBytes + 1)];
@@ -188,7 +207,7 @@ internal sealed class SharedFile<T>(string path, string what, Func<T> none, Func
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return new(at, now, null, $"Your {what} can't be read at the moment: {path} ({ex.Message})", true);
+            return new(at, now, null, $"Your {what} can't be read at the moment: {path} ({ex.Message})", true, DataLock.IsInUse(ex));
         }
     }
 
@@ -224,6 +243,7 @@ internal sealed class SharedFile<T>(string path, string what, Func<T> none, Func
             while (true)
             {
                 if (Look() != expected) return null;
+                ThrowIfNot(); // once more: an older Stowdeck may have started meanwhile
                 try
                 {
                     File.Move(tmp, path, overwrite: expected.Exists);
@@ -232,7 +252,7 @@ internal sealed class SharedFile<T>(string path, string what, Func<T> none, Func
                 catch (IOException) when (!expected.Exists && File.Exists(path)) { return null; } // someone made one just now
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    if (expected.Exists && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
+                    if (new FileInfo(path) is { Exists: true, IsReadOnly: true })
                         throw new SharedFileBusyException($"{Name} is marked as read-only, so this wasn't saved.", ex);
                     if (Environment.TickCount64 >= until) throw new SharedFileBusyException($"Another program has {Name} open, so this wasn't saved. Try again. ({ex.Message})", ex);
                     Thread.Sleep(15); // somebody is reading it without sharing: a moment later it works

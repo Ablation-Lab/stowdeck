@@ -258,6 +258,22 @@ public sealed class NameFollowerTests : IDisposable
         Assert.Null(_names.Get(D));
     }
 
+    /// <summary>For one look the end of the chain can't be found, and then it's there again.</summary>
+    [Fact]
+    public void AClearedNameDoesntComeBackByAnotherStep()
+    {
+        _names.Set(A, "Recipe app");
+        (_sessions[A], _sessions[B], _sessions[C]) = (B, C, null);
+        Follower().Follow(Open());
+        Assert.Equal("Recipe app", _names.Get(C));
+        _names.Clear(C);
+        _sessions.Remove(C);
+        for (int i = 0; i < 3; i++) Follower().Follow(Open());
+        _sessions[C] = null;
+        for (int i = 0; i < 3; i++) Follower().Follow(Open());
+        Assert.Equal((null, null), (_names.Get(B), _names.Get(C)));
+    }
+
     [Fact]
     public void ANameOfItsOwnStaysAndCirclesLeadNowhere()
     {
@@ -286,7 +302,7 @@ public sealed class NameFollowerTests : IDisposable
         calm.Follow(Open(B));
         _looks = 0;
         calm.Follow(Open(B));
-        Assert.InRange(_looks, 1, 4); // not the thirty again…
+        Assert.InRange(_looks, 0, 4); // not the thirty again…
         _now += NameFollower.MissingAgainAfter;
         calm.Follow(Open(B));
         Assert.InRange(_looks, 30, 60); // …until some time has passed

@@ -5,6 +5,10 @@ namespace Stowdeck.Services;
 /// <summary>A session being placed in a group by hand, or seen open: what a group remembers about it.</summary>
 public sealed record GroupMember(string Id, string? Folder, string? Title, DateTimeOffset? Started = null);
 
+/// <summary>What you changed in the group box, against how it opened. Null for a name or colour you left alone.</summary>
+public sealed record GroupEdit(string? Name, string? Colour, IReadOnlyList<GroupMember> Added, IReadOnlyList<GroupMember> Removed,
+    IReadOnlyList<string> AddedFolders, IReadOnlyList<string> RemovedFolders);
+
 /// <summary>
 /// Which group a session is in. One at most; a group chosen by hand always beats a folder rule; a folder rule only adds
 /// new sessions, in exactly its folder. All of it works on a <see cref="GroupData"/> in memory (<see cref="GroupStore"/>
@@ -182,6 +186,21 @@ public static class GroupRules
         };
         data.Groups.Add(group);
         return group;
+    }
+
+    /// <summary>
+    /// Saves what you changed in the group box, and only that: somebody else may have changed the group while it was open.
+    /// What you unticked is taken out of this group only, not out of one it has been moved to since. False if the group has gone.
+    /// </summary>
+    public static bool Edit(GroupData data, string groupId, GroupEdit edit, DateTimeOffset now)
+    {
+        if (data.Find(groupId) is not { } group) return false;
+        if (edit.Name != null) group.Name = edit.Name;
+        if (edit.Colour != null) group.Colour = edit.Colour;
+        Move(data, edit.Removed.Where(m => GroupOf(data, m.Id) == group).ToList(), null, now);
+        Move(data, edit.Added, groupId, now);
+        ChangeFolders(data, group, edit.AddedFolders, edit.RemovedFolders, now);
+        return true;
     }
 
     /// <summary>Swaps a group with its neighbour. False at the end of the list.</summary>

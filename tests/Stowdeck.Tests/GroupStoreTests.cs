@@ -128,7 +128,7 @@ public sealed class GroupStoreTests : IDisposable
         {
             Assert.Single(store.Current.Groups); // still shown
             Assert.NotNull(store.Problem);
-            Assert.Throws<GroupsUnreadableException>(() => store.Update(d => { d.Groups.Clear(); return true; }));
+            Assert.Throws<SharedFileBusyException>(() => store.Update(d => { d.Groups.Clear(); return true; }));
         }
         Assert.Null(store.Problem);
         Assert.Single(store.Current.Groups);

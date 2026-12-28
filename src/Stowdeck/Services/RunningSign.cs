@@ -1,7 +1,9 @@
 using System.IO;
 using System.IO.MemoryMappedFiles;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 
 namespace Stowdeck.Services;
 
@@ -62,14 +64,18 @@ public sealed class RunningSign : IDisposable
         }
     }
 
-    /// <summary>Whether Stowdeck is running and how it uses <paramref name="dataDir"/>. For Stowdeck Building, under the lock and before every change.</summary>
-    public static State Look(string dataDir, string name = SignName, string instance = InstanceName)
+    /// <summary>
+    /// Whether Stowdeck is running and how it uses <paramref name="dataDir"/>. For Stowdeck Building, under the lock and before
+    /// every change. It's running for a moment before it shows its sign, so <see cref="State.Older"/> and
+    /// <see cref="State.Unclear"/> are only said after <paramref name="patience"/>: a second, unless you say otherwise.
+    /// </summary>
+    public static State Look(string dataDir, string name = SignName, string instance = InstanceName, TimeSpan? patience = null)
     {
-        for (int i = 0; ; i++)
+        long until = Environment.TickCount64 + (long)(patience ?? TimeSpan.FromSeconds(1)).TotalMilliseconds;
+        while (true)
         {
             var state = LookOnce(dataDir, name, instance);
-            // It's running before it shows its sign, for a moment.
-            if (state is not (State.Older or State.Unclear) || i == 5) return state;
+            if (state is not (State.Older or State.Unclear) || Environment.TickCount64 >= until) return state;
             Thread.Sleep(20);
         }
     }
@@ -87,7 +93,7 @@ public sealed class RunningSign : IDisposable
             using var sign = JsonDocument.Parse(bytes);
             if (!sign.RootElement.TryGetProperty("shares", out var shares) || !shares.TryGetInt32(out var way) || way != Shares) return State.Unclear;
             var folder = sign.RootElement.GetProperty("folder").GetString();
-            return string.Equals(folder, Normal(dataDir), StringComparison.OrdinalIgnoreCase) ? State.SharesThisFolder : State.AnotherFolder;
+            return folder != null && SameFolder(folder, Normal(dataDir)) ? State.SharesThisFolder : State.AnotherFolder;
         }
         catch (FileNotFoundException) { } // no sign
         catch (Exception) { return State.Unclear; }
@@ -115,6 +121,32 @@ public sealed class RunningSign : IDisposable
     };
 
     private static string Normal(string folder) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+
+    /// <summary>The same folder, also by way of a link or another spelling of the path: Windows knows it by a number.</summary>
+    private static bool SameFolder(string a, string b) =>
+        string.Equals(a, b, StringComparison.OrdinalIgnoreCase) || (NumberOf(a) is { } one && one == NumberOf(b));
+
+    private static (uint Volume, uint High, uint Low)? NumberOf(string folder)
+    {
+        const uint anyShare = 7, openExisting = 3, folders = 0x02000000; // FILE_FLAG_BACKUP_SEMANTICS
+        using var handle = CreateFileW(folder, 0, anyShare, IntPtr.Zero, openExisting, folders, IntPtr.Zero);
+        return !handle.IsInvalid && GetFileInformationByHandle(handle, out var info) ? (info.Volume, info.IndexHigh, info.IndexLow) : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileInformation
+    {
+        public uint Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Used, Written;
+        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint how, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileInformation information);
 
     public void Dispose() => _memory.Dispose();
 }

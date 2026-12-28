@@ -95,7 +95,8 @@ public sealed class NicknameStore
 
     /// <summary>
     /// The conversation <paramref name="from"/> went on as <paramref name="to"/>: that one gets its name too, unless you've
-    /// named it already. It happens once: the old entry notes it, so a name you clear afterwards stays cleared.
+    /// named it already. A name is handed on once, and its entry notes that: whichever step of a longer chain it went to,
+    /// and whoever did it, a name you clear afterwards stays cleared. From there on it's the new one's name that goes on.
     /// Returns whether <paramref name="to"/> got a name.
     /// </summary>
     public bool HandOn(string from, string to)
@@ -105,7 +106,7 @@ public sealed class NicknameStore
         _file.Update(names =>
         {
             named = false;
-            if (!names.ById.TryGetValue(from, out var name) || Find(names.All, from).Entry is not JsonObject old || Same(Text(old, HandedOnField), to)) return false;
+            if (!names.ById.TryGetValue(from, out var name) || Find(names.All, from).Entry is not JsonObject old || Text(old, HandedOnField) != null) return false;
             if (!names.ById.ContainsKey(to)) { Put(names.All, to, name); named = true; }
             old[HandedOnField] = to;
             return true;
