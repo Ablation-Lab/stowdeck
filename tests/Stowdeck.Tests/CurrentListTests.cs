@@ -447,6 +447,53 @@ public sealed class GroupWindowTests : IDisposable
     });
 
     [Fact]
+    public Task TheRenameBoxSavesOnlyWhatYouTyped() => UiThread.Run(async () =>
+    {
+        var names = new NicknameStore(Path.Combine(_dir, "names.json"));
+        var w = await Open();
+        var row = w.CurrentList.Items.OfType<CurrentRow>().First(r => r.SessionId == G(1));
+        void Rename(Action<InputDialog> inTheBox)
+        {
+            w.ShowNameBox = box => { inTheBox(box); return true; };
+            Click(Item(w.BuildRowMenu(row, NoTools, null, new[] { row }), "Rename…"));
+        }
+        Rename(box => // you type nothing, and meanwhile the other app names it and the list is refreshed
+        {
+            Assert.Equal("Task number 1", box.ValueBox.Text);
+            names.Set(G(1), "Billing");
+            row.Nickname = "Billing";
+        });
+        Assert.Equal("Billing", names.Get(G(1)));
+        Rename(box => box.ValueBox.Text = "Mine");
+        Assert.Equal(("Mine", "Mine"), (names.Get(G(1)), row.MainLabel));
+        Rename(box => { box.ValueBox.Text = " "; Assert.True(box.CanSave); }); // back to its own title
+        Assert.Equal((null, "Task number 1"), (names.Get(G(1)), row.MainLabel));
+        Assert.False(new InputDialog("Rename snapshot", "New name:", "").CanSave); // a snapshot always has a name
+        Assert.Empty(_asked);
+        w.Close();
+    });
+
+    /// <summary>One refresh that can't save says nothing: somebody else is saving. A file that stays read-only is said.</summary>
+    [Fact]
+    public Task AGroupsFileThatCantBeWrittenForLongIsSaid() => UiThread.Run(async () =>
+    {
+        Groups.Update(d => { GroupRules.SetFolders(d, GroupRules.Create(d, "Apps", "teal"), new[] { Folder(1) }, DateTimeOffset.Parse("2026-01-01T00:00:00Z")); return true; }); // so a refresh wants to save
+        File.SetAttributes(Groups.FilePath, FileAttributes.ReadOnly);
+        try
+        {
+            var w = await Open();
+            Assert.Equal(System.Windows.Visibility.Collapsed, w.GroupProblem.Visibility);
+            for (int i = 0; i < 3; i++) await Settle(w);
+            Assert.Contains("read-only", w.GroupProblem.Text);
+            File.SetAttributes(Groups.FilePath, FileAttributes.Normal);
+            await Settle(w);
+            Assert.Equal(System.Windows.Visibility.Collapsed, w.GroupProblem.Visibility);
+            w.Close();
+        }
+        finally { File.SetAttributes(Groups.FilePath, FileAttributes.Normal); }
+    });
+
+    [Fact]
     public Task DamagedNamesAreSaidAndThoseReadBeforeStillShow() => UiThread.Run(async () =>
     {
         var path = Path.Combine(_dir, "names.json");

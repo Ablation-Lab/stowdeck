@@ -6,11 +6,15 @@ namespace Stowdeck;
 
 public partial class InputDialog : Window
 {
+    private readonly bool _mayBeEmpty;
     public string Value => ValueBox.Text;
+    internal bool CanSave => _mayBeEmpty || ValueBox.Text.Trim().Length > 0;
 
-    public InputDialog(string title, string prompt, string initial)
+    /// <param name="mayBeEmpty">Whether OK also takes an empty box; otherwise it does nothing then.</param>
+    public InputDialog(string title, string prompt, string initial, bool mayBeEmpty = false)
     {
         InitializeComponent();
+        _mayBeEmpty = mayBeEmpty;
         Title = title;
         PromptText.Text = prompt;
         ValueBox.Text = initial;
@@ -25,7 +29,6 @@ public partial class InputDialog : Window
 
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
-        if (ValueBox.Text.Trim().Length == 0) return;
-        DialogResult = true;
+        if (CanSave) DialogResult = true;
     }
 }

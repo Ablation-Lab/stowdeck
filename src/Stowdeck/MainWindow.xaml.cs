@@ -395,10 +395,10 @@ public partial class MainWindow : Window
         try
         {
             _nameFollower.Follow(open.ToHashSet(StringComparer.OrdinalIgnoreCase));
-            _nameFollowProblem = null;
+            (_nameFollowProblem, _namesBusy) = (null, 0);
         }
         catch (NamesUnreadableException) { } // shown above the list (NicknameStore.Problem)
-        catch (SharedFileBusyException) { } // the next refresh tries again
+        catch (SharedFileBusyException ex) { if (++_namesBusy >= BusyForLong) _nameFollowProblem = ex.Message; } // the next refresh tries again
         catch (Exception ex)
         {
             if (_nameFollowProblem != ex.Message) App.Log(ex); // once, not every ten seconds
@@ -1064,6 +1064,9 @@ public partial class MainWindow : Window
 
     // ============================================================ names (right-click > Rename / F2)
 
+    /// <summary>Asks for a name; replaced in tests.</summary>
+    internal Func<InputDialog, bool> ShowNameBox { get; set; } = w => w.ShowDialog() == true;
+
     /// <summary>Asks for a new name; an empty name goes back to the session's own title.</summary>
     private void RenameRow(object row)
     {
@@ -1078,9 +1081,11 @@ public partial class MainWindow : Window
             return;
         }
         var before = _names.Get(id);
-        var dlg = new InputDialog("Rename session", "Name (leave empty to go back to the session's own title):", before ?? n.MainLabel) { Owner = this };
-        if (dlg.ShowDialog() != true) return;
-        if (dlg.Value == (before ?? n.MainLabel) && _names.Get(id) != before)
+        var shown = before ?? n.MainLabel; // the row itself may change while the box is open
+        var dlg = new InputDialog("Rename session", "Name (leave empty to go back to the session's own title):", shown, mayBeEmpty: true);
+        if (IsVisible) dlg.Owner = this;
+        if (!ShowNameBox(dlg)) return;
+        if (dlg.Value == shown && _names.Get(id) != before)
         {
             SetAllStatus("Not renamed: it got another name in the meantime"); // and you didn't type one
             return;

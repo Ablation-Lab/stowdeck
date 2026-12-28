@@ -16,6 +16,9 @@ public partial class MainWindow
 {
     private readonly GroupStore _groups;
     private string? _groupSaveProblem;
+    /// <summary>How many refreshes in a row couldn't save. Once or twice is somebody else saving; after that it's said.</summary>
+    private int _groupsBusy, _namesBusy;
+    private const int BusyForLong = 3;
 
     private IEnumerable<GroupHeadingRow> Headings => _currentItems.OfType<GroupHeadingRow>();
 
@@ -54,10 +57,10 @@ public partial class MainWindow
         try
         {
             _groups.KeepInStep(open, lookup, DateTimeOffset.Now);
-            _groupSaveProblem = null;
+            (_groupSaveProblem, _groupsBusy) = (null, 0);
         }
         catch (GroupsUnreadableException) { } // shown above the list (GroupStore.Problem)
-        catch (SharedFileBusyException) { } // the next refresh tries again
+        catch (SharedFileBusyException ex) { if (++_groupsBusy >= BusyForLong) _groupSaveProblem = ex.Message; } // the next refresh tries again
         catch (Exception ex)
         {
             if (_groupSaveProblem != ex.Message) App.Log(ex); // once, not every ten seconds
@@ -71,7 +74,7 @@ public partial class MainWindow
         int refused = _groups.Current.Groups.Refused.Count;
         var problem = _groups.Problem ?? (_groupSaveProblem != null ? "Your groups couldn't be saved: " + _groupSaveProblem
             : refused > 0 ? $"{(refused == 1 ? "One group" : $"{refused} groups")} in your groups file can't be used, so {(refused == 1 ? "it isn't" : "they aren't")} shown. Nothing has been removed from the file: {_groups.FilePath}" : null);
-        if (_names.Problem is { } names) problem = problem == null ? names : names + "\n" + problem;
+        if ((_names.Problem ?? (_nameFollowProblem != null ? "Your names couldn't be saved: " + _nameFollowProblem : null)) is { } names) problem = problem == null ? names : names + "\n" + problem;
         GroupProblem.Text = problem ?? "";
         GroupProblem.Visibility = problem == null ? Visibility.Collapsed : Visibility.Visible;
         bool any = Headings.Any();
