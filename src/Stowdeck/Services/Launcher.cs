@@ -10,10 +10,11 @@ namespace Stowdeck.Services;
 /// With <paramref name="Terminal"/> set it's a terminal session instead (no claude): the shell opens in the
 /// folder and runs that command, which the user has confirmed. With <paramref name="Npm"/> set it starts Remotion
 /// Studio or the dev server in the folder (npm.cmd run dev or npx.cmd remotion studio), from the row's menu. With
-/// <paramref name="Group"/> set, its Windows Terminal tab goes in that group's window.
+/// <paramref name="Group"/> set, its Windows Terminal tab goes in that group's window. <paramref name="Again"/>: you were
+/// told this session is open or being opened, and want a second copy.
 /// </summary>
 public sealed record LaunchItem(string ProjectDir, string? SessionId, string Label, string? Title = null, TerminalCommand? Terminal = null,
-    NpmCommand? Npm = null, LaunchGroup? Group = null)
+    NpmCommand? Npm = null, LaunchGroup? Group = null, bool Again = false)
 {
     /// <summary>A Claude Code session (new or resumed), not a terminal or an npm launch (Remotion Studio, dev server).</summary>
     public bool IsClaude => Terminal == null && Npm == null;
@@ -122,7 +123,11 @@ public static class Launcher
         }
     }
 
-    public static LaunchResult Launch(IReadOnlyList<LaunchItem> items, OpenMode mode = OpenMode.PowerShellWindow)
+    /// <summary>
+    /// Opens them, except the ones somebody else is opening at this moment: every session is marked first (see
+    /// <see cref="OpenMarks"/>), here, because everything Stowdeck opens comes through here.
+    /// </summary>
+    public static LaunchResult Launch(IReadOnlyList<LaunchItem> items, OpenMode mode = OpenMode.PowerShellWindow, OpenMarks? marks = null)
     {
         var result = new LaunchResult();
         bool anyClaude = items.Any(i => i.IsClaude);
@@ -140,6 +145,18 @@ public static class Launcher
             else if (it.IsClaude && claudeIsBatch && it.ProjectDir.StartsWith(@"\\", StringComparison.Ordinal))
                 result.Skipped.Add($"{it.Label}: network (UNC) folders aren't supported with the npm claude.cmd");
             else valid.Add(it);
+        }
+
+        marks ??= new OpenMarks();
+        var ids = valid.Where(i => i.SessionId != null).DistinctBy(i => i.SessionId, StringComparer.OrdinalIgnoreCase).ToList();
+        if (ids.Count > 0)
+        {
+            var refused = marks.Take(ids.Select(i => (i.SessionId!, i.Again)).ToList());
+            foreach (var it in ids.Where(i => refused.ContainsKey(i.SessionId!)))
+            {
+                result.Skipped.Add($"{it.Label}: {refused[it.SessionId!]}");
+                valid.RemoveAll(v => string.Equals(v.SessionId, it.SessionId, StringComparison.OrdinalIgnoreCase));
+            }
         }
         if (valid.Count == 0) return result;
 
@@ -163,6 +180,8 @@ public static class Launcher
         {
             result.Error = ex.Message;
         }
+        foreach (var it in valid.Except(result.OpenedItems))
+            if (it.SessionId != null) marks.Release(it.SessionId); // it didn't open, so it can be tried again at once
         return result;
     }
 

@@ -30,6 +30,24 @@ public static class GroupRules
     }
 
     /// <summary>
+    /// The conversations a session went on in, one after the other, as far as they exist. Empty when it didn't, or when
+    /// the records lead round in a circle.
+    /// </summary>
+    internal static List<string> Continuations(string id, string? folder, IReadOnlySet<string> openIds, Func<string, string?, SessionInfo?> lookup)
+    {
+        var went = new List<string>();
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { id };
+        for (int i = 0; i < MaxContinuations; i++)
+        {
+            if (lookup(went.LastOrDefault() ?? id, folder)?.ContinuedIn is not { } next || !SessionStore.IsValidSessionId(next)) break;
+            if (!visited.Add(next)) return new List<string>();
+            if (!openIds.Contains(next) && lookup(next, folder) == null) break; // not there (yet)
+            went.Add(next);
+        }
+        return went;
+    }
+
+    /// <summary>
     /// Puts sessions in a group by hand (null: takes them out of any group). They keep their place if they're already
     /// there, and folder rules leave them alone from now on.
     /// </summary>
@@ -83,21 +101,7 @@ public static class GroupRules
         bool changed = false;
         var openIds = open.Select(o => o.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // The conversation a session went on in, followed to the last one that exists. Null when it didn't, or when the
-        // records lead round in a circle.
-        string? Continuation(string id, string? folder)
-        {
-            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { id };
-            string current = id;
-            for (int i = 0; i < MaxContinuations; i++)
-            {
-                if (lookup(current, folder)?.ContinuedIn is not { } next || !SessionStore.IsValidSessionId(next)) break;
-                if (!visited.Add(next)) return null;
-                if (!openIds.Contains(next) && lookup(next, folder) == null) break; // not there (yet)
-                current = next;
-            }
-            return Same(current, id) ? null : current;
-        }
+        string? Continuation(string id, string? folder) => Continuations(id, folder, openIds, lookup).LastOrDefault();
 
         // A session that went on under a new ID: the new one takes its place, unless the old one is open again.
         foreach (var group in data.Groups)

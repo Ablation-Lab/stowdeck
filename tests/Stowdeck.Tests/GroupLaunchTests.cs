@@ -128,7 +128,7 @@ public sealed class GroupOpenTests : IDisposable
         {
             Store = new SessionStore(Path.Combine(_dir, "projects")),
             Scanner = new RunningScanner(Path.Combine(_dir, "sessions"), new RunningScanner.ProcessSource(() => _running.ToDictionary(p => p, _ => "claude"), _ => default, _ => null), null, _ => { }),
-            Groups = Groups, Names = new NicknameStore(Path.Combine(_dir, "names.json")), Snapshots = new SnapshotStore(Path.Combine(_dir, "snapshots")),
+            Groups = Groups, Names = new NicknameStore(Path.Combine(_dir, "names.json")), Snapshots = new SnapshotStore(Path.Combine(_dir, "snapshots")), Marks = new OpenMarks(_dir),
             Terminals = new TerminalScanner(new TerminalScanner.Source(() => Array.Empty<Native.ProcEntry>(), () => Array.Empty<Native.ConsoleOwner>(), _ => default, _ => null, _ => null, _ => false, 1, null)),
         })
         { Answer = m => throw new Xunit.Sdk.XunitException("unexpected question: " + m.Heading + " " + m.Body) };

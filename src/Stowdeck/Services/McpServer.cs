@@ -91,9 +91,8 @@ public static class McpServer
 
     internal sealed class LiveActions : IActions
     {
-        /// <summary>Sessions this connector opened in the last minute: they may not be registered as running yet.</summary>
-        private static readonly Dictionary<string, DateTime> RecentlyOpened = new(StringComparer.OrdinalIgnoreCase);
-        internal static readonly TimeSpan OpenGrace = TimeSpan.FromSeconds(60);
+        /// <summary>Sessions anybody opened in the last minute: they may not be registered as running yet.</summary>
+        private readonly OpenMarks _marks = new(by: "Claude (through Stowdeck)");
 
         public string ListRunning(bool includeTemp) =>
             Capture(w => Cli.List(w, new CliOptions("--list", NoMessages: true, HideTemp: !includeTemp)));
@@ -138,9 +137,8 @@ public static class McpServer
             if (again?.ProjectDir == null || !string.Equals(again.ProjectDir.TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
                 return ("The conversation's folder couldn't be confirmed, so it wasn't opened.", false);
             if (!FolderProbe.Exists(folder)) return ($"The session's folder no longer exists ({folder}).", false);
-            lock (RecentlyOpened)
-                if (RecentlyOpened.TryGetValue(sessionId, out var at) && DateTime.UtcNow - at < OpenGrace)
-                    return ("That session was opened from here less than a minute ago and is probably still starting, so it wasn't opened again.", false);
+            if (_marks.Find(sessionId) is { } mark)
+                return ($"That session was opened less than a minute ago, by {mark.By}, and is probably still starting, so it wasn't opened again.", false);
             if (new RunningScanner().Scan().Any(r => string.Equals(r.SessionId, sessionId, StringComparison.OrdinalIgnoreCase)))
                 return ("That session is already running. A second window on the same conversation can mix up its history, so it wasn't opened; switch to its existing window instead.", false);
 
@@ -149,10 +147,8 @@ public static class McpServer
             var mode = AppSettings.Load().OpenIn;
             LaunchResult result;
             using (LaunchGuard.UserAction(LaunchGuard.McpOpenSession))
-                result = Launcher.Launch(new[] { item }, mode);
+                result = Launcher.Launch(new[] { item }, mode, _marks);
             var label = nickname ?? info.Title ?? Fmt.FolderName(folder);
-            if (result.OpenedItems.Count == 1)
-                lock (RecentlyOpened) RecentlyOpened[sessionId] = DateTime.UtcNow;
             if (result.OpenedItems.Count == 1)
                 return ($"Opened “{Fmt.Trim(label, 100)}” in {folder}, in a {(result.UsedPowerShellWindows ? "PowerShell window" : "Windows Terminal tab")}.", true);
             return ("Couldn't open it: " + (result.Error ?? string.Join("; ", result.Skipped)), false);

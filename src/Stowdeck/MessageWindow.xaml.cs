@@ -27,6 +27,10 @@ internal static class OpenQuestions
     public static Message SecondCopy(string name) =>
         new($"“{name}” is already open", Why + "\n\nTo go to the window it's in, use Show.", new[] { "Open a second copy", "Cancel" }, Default: 1, Cancel: 1);
 
+    /// <summary>Another app opened it moments ago (or the connector did), and it can't be seen running yet.</summary>
+    public static Message BeingOpened(string name, string by) =>
+        new($"“{name}” is probably still starting", $"{by} opened it less than a minute ago.\n\n{Why}", new[] { "Open a second copy", "Cancel" }, Default: 1, Cancel: 1);
+
     public static Message SomeAlreadyOpen(IReadOnlyList<string> open, int total)
     {
         var names = string.Join("\n", open.Take(12).Select(n => "•  " + n)) + (open.Count > 12 ? $"\n…and {open.Count - 12} more" : "");

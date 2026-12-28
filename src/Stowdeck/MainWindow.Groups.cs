@@ -24,18 +24,22 @@ public partial class MainWindow
     /// <summary>A read-only scan, the groups brought in step with it, and the list built from both.</summary>
     private (List<IListRow> Rows, List<RunningEntry> Running) GatherCurrent()
     {
+        var looked = DateTimeOffset.UtcNow;
         var running = SessionQueries.GetRunning(_scanner, _store);
+        var openIds = running.Select(e => e.Running.SessionId).OfType<string>().ToList();
+        _marks.Seen(openIds, looked);
         var open = running.Where(e => SessionStore.IsValidSessionId(e.Running.SessionId))
             .Select(e => new GroupMember(e.Running.SessionId!, e.ProjectDir, e.Running.Name ?? e.Info?.Title, e.Info?.Started ?? e.Running.StartedAt)).ToList();
         // Each member is looked up several times over: read each only once per refresh.
-        var looked = new Dictionary<string, CurrentListing.ClosedSession>(StringComparer.OrdinalIgnoreCase);
+        var lookedUp = new Dictionary<string, CurrentListing.ClosedSession>(StringComparer.OrdinalIgnoreCase);
         CurrentListing.ClosedSession Look(string id, string? folder)
         {
-            if (looked.TryGetValue(id, out var known)) return known;
+            if (lookedUp.TryGetValue(id, out var known)) return known;
             var file = _store.FindFile(id, folder, settle: true);
-            return looked[id] = new CurrentListing.ClosedSession(file == null ? null : _store.GetSessionFromFile(file), file != null);
+            return lookedUp[id] = new CurrentListing.ClosedSession(file == null ? null : _store.GetSessionFromFile(file), file != null);
         }
         KeepGroupsInStep(open, (id, folder) => Look(id, folder).Info);
+        KeepNamesInStep(openIds);
         var data = _groups.Current;
         var terminals = data.Groups.Any(g => g.Terminals.Count > 0) ? _terminalScanner.Scan() : new List<TerminalSession>();
         int days = data.Groups.Count > 0 ? CleanupNotice.ReadDays() : 0;
@@ -59,12 +63,13 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>What the Current tab says about groups: a problem with the file, the hint while there are none, and Fold all.</summary>
+    /// <summary>What the Current tab says about names and groups: a problem with a file, the hint while there are no groups, and Fold all.</summary>
     private void ShowGroupState()
     {
         int refused = _groups.Current.Groups.Refused.Count;
         var problem = _groups.Problem ?? (_groupSaveProblem != null ? "Your groups couldn't be saved: " + _groupSaveProblem
             : refused > 0 ? $"{(refused == 1 ? "One group" : $"{refused} groups")} in your groups file can't be used, so {(refused == 1 ? "it isn't" : "they aren't")} shown. Nothing has been removed from the file: {_groups.FilePath}" : null);
+        if (_names.Problem is { } names) problem = problem == null ? names : names + "\n" + problem;
         GroupProblem.Text = problem ?? "";
         GroupProblem.Visibility = problem == null ? Visibility.Collapsed : Visibility.Visible;
         bool any = Headings.Any();

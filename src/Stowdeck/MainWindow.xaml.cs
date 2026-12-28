@@ -25,6 +25,9 @@ public partial class MainWindow : Window
     private HashSet<string> _runningIds = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Sessions we just opened count as running until they register (see <see cref="LaunchGrace"/>).</summary>
     private readonly LaunchGrace _launchGrace = new();
+    private readonly OpenMarks _marks;
+    private readonly NameFollower _nameFollower;
+    private string? _nameFollowProblem;
     /// <summary>Your names for sessions (Stowdeck's own file; Claude Code's files are never touched).</summary>
     private readonly NicknameStore _names;
     /// <summary>Names given in the New session dialog, waiting for that session to show up under Current.</summary>
@@ -55,6 +58,7 @@ public partial class MainWindow : Window
         public NicknameStore Names { get; init; } = new();
         public TerminalScanner Terminals { get; init; } = new();
         public GroupStore Groups { get; init; } = new();
+        public OpenMarks Marks { get; init; } = new();
         /// <summary>Where the window was last time. Only the app itself remembers it.</summary>
         public WindowMemory? Memory { get; init; }
     }
@@ -69,6 +73,8 @@ public partial class MainWindow : Window
         _names = sources.Names;
         _terminalScanner = sources.Terminals;
         _groups = sources.Groups;
+        _marks = sources.Marks;
+        _nameFollower = new NameFollower(_names, id => _store.GetSession(id, settle: true));
         _memory = sources.Memory;
         InitializeComponent();
         CurrentList.ItemsSource = _currentItems;
@@ -373,10 +379,31 @@ public partial class MainWindow : Window
     /// <summary>Running session ids from a scan, plus sessions we just opened that haven't registered yet.</summary>
     private HashSet<string> WithRecentlyLaunched(IEnumerable<string> running) => _launchGrace.Apply(running);
 
-    private async Task<HashSet<string>> ScanRunningIdsAsync()
+    private async Task<HashSet<string>> ScanRunningIdsAsync() => WithRecentlyLaunched(await Task.Run(ScanIds));
+
+    /// <summary>What's running now. Whatever is seen running needs no mark any more. Off the UI thread.</summary>
+    private List<string> ScanIds()
     {
-        var ids = await Task.Run(() => _scanner.Scan().Where(r => r.SessionId != null).Select(r => r.SessionId!).ToList());
-        return WithRecentlyLaunched(ids);
+        var looked = DateTimeOffset.UtcNow;
+        var ids = _scanner.Scan().Where(r => r.SessionId != null).Select(r => r.SessionId!).ToList();
+        _marks.Seen(ids, looked);
+        return ids;
+    }
+
+    /// <summary>A conversation that went on under a new ID keeps your name for it. Off the UI thread.</summary>
+    private void KeepNamesInStep(IEnumerable<string> open)
+    {
+        try
+        {
+            _nameFollower.Follow(open.ToHashSet(StringComparer.OrdinalIgnoreCase));
+            _nameFollowProblem = null;
+        }
+        catch (NamesUnreadableException) { } // shown above the list (NicknameStore.Problem)
+        catch (Exception ex)
+        {
+            if (_nameFollowProblem != ex.Message) App.Log(ex); // once, not every ten seconds
+            _nameFollowProblem = ex.Message;
+        }
     }
 
     // ============================================================ current
@@ -625,7 +652,8 @@ public partial class MainWindow : Window
             var (rows, running) = await Task.Run(() =>
             {
                 var list = _store.GetRecent(since, cts.Token);
-                var r = _scanner.Scan().Where(x => x.SessionId != null).Select(x => x.SessionId!).ToList();
+                var r = ScanIds();
+                KeepNamesInStep(r);
                 var missing = list.Select(i => !FolderProbe.Exists(i.ProjectDir)).ToList();
                 return (list.Zip(missing).ToList(), r);
             }, cts.Token);
@@ -815,13 +843,19 @@ public partial class MainWindow : Window
         try
         {
             var running = await ScanRunningIdsAsync();
+            // Opened by another app, or by the connector, and not running yet as far as anybody can see.
+            var starting = await Task.Run(() => items.Where(i => i.SessionId != null && !running.Contains(i.SessionId))
+                .Select(i => (Id: i.SessionId!, Mark: _marks.Find(i.SessionId))).Where(x => x.Mark != null)
+                .ToDictionary(x => x.Id, x => x.Mark!.By, StringComparer.OrdinalIgnoreCase));
             var preSkipped = new List<string>();
             int leftOpen = 0;
 
-            var already = items.Where(i => i.SessionId != null && (shownOpen || running.Contains(i.SessionId))).ToList();
+            var already = items.Where(i => i.SessionId != null && (shownOpen || running.Contains(i.SessionId) || starting.ContainsKey(i.SessionId))).ToList();
+            string? By(LaunchItem i) => starting.GetValueOrDefault(i.SessionId!);
             if (already.Count > 0 && single)
             {
-                if (Ask(OpenQuestions.SecondCopy(already[0].Title ?? already[0].Label)) != 0)
+                var name = already[0].Title ?? already[0].Label;
+                if (Ask(By(already[0]) is { } by ? OpenQuestions.BeingOpened(name, by) : OpenQuestions.SecondCopy(name)) != 0)
                 {
                     SetAllStatus("Not opened: that session is already open");
                     return null;
@@ -829,7 +863,7 @@ public partial class MainWindow : Window
             }
             else if (already.Count > 0)
             {
-                var answer = Ask(OpenQuestions.SomeAlreadyOpen(already.Select(a => a.Title ?? a.Label).ToList(), items.Count));
+                var answer = Ask(OpenQuestions.SomeAlreadyOpen(already.Select(a => (a.Title ?? a.Label) + (By(a) is { } by ? $" (opened moments ago by {by})" : "")).ToList(), items.Count));
                 if (answer == OpenQuestions.Cancel) return null;
                 if (answer == OpenQuestions.OpenClosed)
                 {
@@ -837,6 +871,8 @@ public partial class MainWindow : Window
                     leftOpen = already.Count; // as you asked, so it isn't reported as a problem
                 }
             }
+
+            items = items.Select(i => already.Contains(i) ? i with { Again = true } : i).ToList(); // you were asked
 
             // Off the UI thread (folder checks can block on network paths): the folder must still exist, and
             // the transcript must still exist and belong to this folder, or `claude --resume` would fail
@@ -870,7 +906,7 @@ public partial class MainWindow : Window
             if (ready.Count > 0)
             {
                 using (LaunchGuard.UserAction(userAction))
-                    result = await Task.Run(() => Launcher.Launch(ready, mode));
+                    result = await Task.Run(() => Launcher.Launch(ready, mode, _marks));
             }
             else result = new LaunchResult();
             foreach (var it in result.OpenedItems.Where(r => r.SessionId != null))
