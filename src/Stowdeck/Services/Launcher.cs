@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Stowdeck.Services;
 
@@ -10,11 +11,16 @@ namespace Stowdeck.Services;
 /// With <paramref name="Terminal"/> set it's a terminal session instead (no claude): the shell opens in the
 /// folder and runs that command, which the user has confirmed. With <paramref name="Npm"/> set it starts Remotion
 /// Studio or the dev server in the folder (npm.cmd run dev or npx.cmd remotion studio), from the row's menu. With
-/// <paramref name="Group"/> set, its Windows Terminal tab goes in that group's window.
+/// <paramref name="Group"/> set, its Windows Terminal tab goes in that group's window. <paramref name="Again"/>: you were
+/// told this session is open or being opened, and want a second copy. <paramref name="New"/>: the ID, model and effort of
+/// a fresh session.
 /// </summary>
 public sealed record LaunchItem(string ProjectDir, string? SessionId, string Label, string? Title = null, TerminalCommand? Terminal = null,
-    NpmCommand? Npm = null, LaunchGroup? Group = null)
+    NpmCommand? Npm = null, LaunchGroup? Group = null, bool Again = false, NewSessionOptions? New = null)
 {
+    /// <summary>The conversation this opens, when that's known beforehand.</summary>
+    public string? OpensId => SessionId ?? New?.Id;
+
     /// <summary>A Claude Code session (new or resumed), not a terminal or an npm launch (Remotion Studio, dev server).</summary>
     public bool IsClaude => Terminal == null && Npm == null;
 }
@@ -62,7 +68,7 @@ public sealed class LaunchResult
 /// passed with Windows argv quoting plus wt's <c>\;</c> escape, and the tab title is reduced to a
 /// safe character set. Notes are never passed to any process.
 /// </summary>
-public static class Launcher
+public static partial class Launcher
 {
     private const int MaxCommandLine = 28_000; // CreateProcess limit is 32,767
 
@@ -101,24 +107,37 @@ public static class Launcher
     /// "." would resolve differently once the launched shell has changed into the project folder, letting a
     /// repository plant its own claude.cmd.
     /// </summary>
-    internal static string? SearchPath(string exe)
+    internal static string? SearchPath(string exe) => SearchPaths(exe).FirstOrDefault();
+
+    /// <summary>Every program of this name in the PATH's folders, in their order.</summary>
+    internal static IEnumerable<string> SearchPaths(string exe)
     {
         var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
         foreach (var raw in paths)
         {
+            string p;
             try
             {
                 var dir = Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'));
                 if (!Path.IsPathFullyQualified(dir)) continue;
-                var p = Path.GetFullPath(Path.Combine(dir, exe));
-                if (File.Exists(p)) return p;
+                p = Path.GetFullPath(Path.Combine(dir, exe));
+                if (!File.Exists(p)) continue;
             }
-            catch (Exception) { }
+            catch (Exception) { continue; }
+            yield return p;
         }
-        return null;
     }
 
-    public static LaunchResult Launch(IReadOnlyList<LaunchItem> items, OpenMode mode = OpenMode.PowerShellWindow)
+    /// <summary>
+    /// Opens them, except the ones somebody else is opening at this moment: every session is marked first (see
+    /// <see cref="OpenMarks"/>), here, because everything Stowdeck opens comes through here.
+    /// </summary>
+    /// <param name="running">
+    /// The session IDs running now, asked once they're marked: a mark goes when its session is seen running, so somebody
+    /// may have opened one since you last looked. Those aren't opened, unless they're marked <see cref="LaunchItem.Again"/>.
+    /// </param>
+    public static LaunchResult Launch(IReadOnlyList<LaunchItem> items, OpenMode mode = OpenMode.PowerShellWindow, OpenMarks? marks = null,
+        Func<IEnumerable<string>>? running = null)
     {
         var result = new LaunchResult();
         bool anyClaude = items.Any(i => i.IsClaude);
@@ -135,16 +154,41 @@ public static class Launcher
             // cmd.exe can't use a UNC current directory and silently falls back to C:\Windows.
             else if (it.IsClaude && claudeIsBatch && it.ProjectDir.StartsWith(@"\\", StringComparison.Ordinal))
                 result.Skipped.Add($"{it.Label}: network (UNC) folders aren't supported with the npm claude.cmd");
+            else if (it.OpensId != null && valid.Any(v => Same(v, it)))
+                result.Skipped.Add($"{it.Label}: it was listed twice, and opens once");
             else valid.Add(it);
         }
-        if (valid.Count == 0) return result;
+
+        marks ??= new OpenMarks();
+        var marked = valid.Where(i => i.OpensId != null).ToList();
+        if (marked.Count > 0)
+        {
+            var refused = marks.Take(marked.Select(i => (i.OpensId!, i.Again)).ToList());
+            foreach (var it in marked.Where(i => refused.ContainsKey(i.OpensId!)).ToList())
+            {
+                marked.Remove(it);
+                if (it.New != null && marks.Find(it.OpensId) == null) continue; // only busy, and nobody else can know a new ID
+                result.Skipped.Add($"{it.Label}: {refused[it.OpensId!]}");
+                valid.Remove(it);
+            }
+        }
 
         var configDir = ClaudePaths.CustomConfigDir;
         var wt = mode == OpenMode.WindowsTerminalTab ? FindWindowsTerminal() : null;
         result.TerminalMissing = mode == OpenMode.WindowsTerminalTab && wt == null;
         try
         {
-            if (wt != null) LaunchInWindowsTerminal(wt, valid, claude, configDir, result);
+            if (running != null && valid.Any(i => i.SessionId != null && !i.Again))
+            {
+                var now = new HashSet<string>(running(), StringComparer.OrdinalIgnoreCase);
+                foreach (var it in valid.Where(i => i.SessionId != null && !i.Again && now.Contains(i.SessionId)).ToList())
+                {
+                    result.Skipped.Add($"{it.Label}: it's been opened in the meantime");
+                    valid.Remove(it);
+                }
+            }
+            if (valid.Count == 0) { } // nothing left to open
+            else if (wt != null) LaunchInWindowsTerminal(wt, valid, claude, configDir, result);
             else
             {
                 result.UsedPowerShellWindows = true;
@@ -159,7 +203,10 @@ public static class Launcher
         {
             result.Error = ex.Message;
         }
+        foreach (var it in marked.Except(result.OpenedItems)) marks.Release(it.OpensId!); // it didn't open, so it can be tried again at once
         return result;
+
+        static bool Same(LaunchItem a, LaunchItem b) => string.Equals(a.OpensId, b.OpensId, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Returns a reason to skip, or null when the item is safe to launch.</summary>
@@ -178,6 +225,7 @@ public static class Launcher
             return "folder path is not valid";
         }
         if (it.SessionId != null && !SessionStore.IsValidSessionId(it.SessionId)) return "invalid session id";
+        if (it.New != null && (it.SessionId != null || !it.IsClaude)) return "only a new Claude session can have a model and effort";
         if (it.Terminal != null && it.Npm != null) return "an entry can't be both a terminal and an npm launch";
         if (it.Terminal is { } t) return ValidateTerminal(t, it.SessionId);
         if (it.Npm is { } s) return ValidateNpm(s, it.ProjectDir, it.SessionId);
@@ -296,6 +344,7 @@ public static class Launcher
           .Append(" -ForegroundColor DarkGray; ");
         sb.Append("& ").Append(PsQuote(claude));
         if (it.SessionId != null) sb.Append(" --resume ").Append(it.SessionId);
+        else if (it.New != null) sb.Append(it.New.Arguments);
         return sb.ToString();
     }
 
@@ -416,6 +465,28 @@ public static class Launcher
           .Append(Encode(BuildScript(it, claude, configDir)));
         return sb.ToString();
     }
+
+    /// <summary>
+    /// The name a tab was opened with and keeps, from its shell's command line: the other way round from <see cref="BuildTabArgs"/>.
+    /// Null for everything that isn't exactly a script of <see cref="BuildScript"/> with a nickname. Nothing else in it is used.
+    /// </summary>
+    internal static string? KeptTitle(string? commandLine)
+    {
+        if (commandLine == null || EncodedShell().Match(commandLine) is not { Success: true } shell) return null;
+        string script;
+        try { script = Encoding.Unicode.GetString(Convert.FromBase64String(shell.Groups[1].Value)); }
+        catch (FormatException) { return null; }
+        return KeptTitleScript().Match(script) is { Success: true } m ? SafeTitle(DoubledQuote().Replace(m.Groups[1].Value, "$1")) : null;
+    }
+
+    private const string InPsQuotes = "(?:[^'‘’‚‛]|(?:''|‘‘|’’|‚‚|‛‛))*"; // as PsQuote writes it
+    [GeneratedRegex(@"powershell\.exe""? -NoLogo -NoExit -EncodedCommand ([A-Za-z0-9+/]+=*)\s*\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EncodedShell();
+    [GeneratedRegex(@"\A\$ErrorActionPreference = 'Stop'; \$env:NoDefaultCurrentDirectoryInExePath = '1'; (?:\$env:CLAUDE_CONFIG_DIR = '" + InPsQuotes +
+        @"'; )?try { \$Host\.UI\.RawUI\.WindowTitle = '(" + InPsQuotes + @")' } catch { }; \$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1'; ", RegexOptions.CultureInvariant)]
+    private static partial Regex KeptTitleScript();
+    [GeneratedRegex("(['‘’‚‛])\\1", RegexOptions.CultureInvariant)]
+    private static partial Regex DoubledQuote();
 
     /// <summary>Builds one or more wt command lines (split to stay under the OS length limit), with the items each opens.</summary>
     public static List<(string CommandLine, List<LaunchItem> Items)> BuildWtCommandLines(

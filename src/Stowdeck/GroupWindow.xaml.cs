@@ -36,6 +36,7 @@ public partial class GroupWindow : Window
 
     private readonly IReadOnlyList<GroupCandidate> _candidates;
     private readonly HashSet<GroupCandidate> _tickedAtFirst;
+    private readonly (string Name, string Colour) _atFirst;
     private readonly List<ColourChoice> _colours;
     private readonly IReadOnlyList<string> _ruleBefore;
     private readonly Func<string, string?> _ruleElsewhere;
@@ -43,7 +44,13 @@ public partial class GroupWindow : Window
     public string GroupName => SessionGroup.CleanName(NameBox.Text) ?? "";
     public string Colour => _colours.First(c => c.IsChecked).Key;
     public IReadOnlyList<GroupCandidate> Ticked => _candidates.Where(c => c.IsChecked).ToList();
-    public IReadOnlyList<GroupCandidate> Unticked => _tickedAtFirst.Where(c => !c.IsChecked).ToList();
+    /// <summary>What you changed since the box opened. Only that is saved: the group may have been changed elsewhere meanwhile.</summary>
+    public GroupEdit Changes => new(
+        GroupName == _atFirst.Name ? null : GroupName,
+        Colour == _atFirst.Colour ? null : Colour,
+        Ticked.Where(c => !_tickedAtFirst.Contains(c)).Select(c => c.Member).ToList(),
+        _tickedAtFirst.Where(c => !c.IsChecked).Select(c => c.Member).ToList(),
+        AddedFolders, RemovedFolders);
     /// <summary>The folders whose new sessions join by themselves (none when the box isn't ticked).</summary>
     public IReadOnlyList<string> Folders => RuleBox.IsChecked == true ? RuleFolders() : Array.Empty<string>();
 
@@ -63,6 +70,7 @@ public partial class GroupWindow : Window
         _colours = GroupColours.Keys.Select(k => new ColourChoice(k)).ToList();
         _colours.First(c => c.Key == GroupColours.Resolve(group?.Colour ?? nextColour)).IsChecked = true;
         ColourList.ItemsSource = _colours;
+        _atFirst = (GroupName, Colour);
         _candidates = candidates;
         _tickedAtFirst = candidates.Where(c => c.IsChecked).ToHashSet();
         foreach (var c in _candidates) c.PropertyChanged += (_, _) => ShowRule();

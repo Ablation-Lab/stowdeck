@@ -131,7 +131,7 @@ public static class HelpContent
                 {
                     "Click **Save snapshot…** on any tab, or **Save** on a group's heading.",
                     "Untick anything you don't want. Running sessions are ticked; recent ones are listed unticked.",
-                    "Check the name (it starts as the names of the groups in it), add notes if you like, and click **Save snapshot**.",
+                    "Check the name (it starts as the names of the groups in it), add notes if you like, and click **Save snapshot**. The sessions are saved in the order of their Windows Terminal tabs, and open again in that order.",
                 }, Numbered: true),
                 new("Open it later", new[]
                 {
@@ -200,6 +200,7 @@ public static class HelpContent
                 new("Start a new session", new[]
                 {
                     "Click **New session…**, pick a recent folder or **Browse…** for one, optionally give it a name, and click **Start**.",
+                    "**Model** and **Effort** are up to Claude Code unless you choose them here. You can change both in the session with /model and /effort.",
                 }),
             }),
 

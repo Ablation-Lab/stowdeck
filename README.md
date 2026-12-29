@@ -57,7 +57,7 @@ The session names, messages and folders in these screenshots are made-up example
 | **Search** | Filter Current, Recent and Snapshots as you type, by name, folder, group, git branch and notes, and optionally inside the conversations, with the matches highlighted. | [Searching](#searching) |
 | **Clean-up warning** | Sessions in groups and snapshots say when Claude Code is about to delete their conversation. | [Clean-up warning](#clean-up-warning) |
 | **Names** | Give a session your own name. It's shown on every tab and becomes its window or tab title. | [Naming sessions](#naming-sessions) |
-| **New session** | Start a fresh Claude Code session in a recent or chosen folder, optionally named. | [Starting a new session](#starting-a-new-session) |
+| **New session** | Start a fresh Claude Code session in a recent or chosen folder, optionally with a name, a model and an effort level. | [Starting a new session](#starting-a-new-session) |
 | **Project tools** | Each row's **⋯** menu (or a right-click) opens the project's folder, VS Code, GitHub page, Remotion Studio or dev server, showing only what applies. A running Studio or dev server is offered in your browser instead of a second copy. | [Project tools](#project-tools-folder-editor-github-page-or-dev-server) |
 | **Uncommitted work** | A project's folder says when it has uncommitted or unpushed git work, with the details on hover. Checked in the background, so the list never waits. | [Uncommitted and unpushed work](#uncommitted-and-unpushed-work) |
 | **Built-in help** | A **?** button next to Settings (or F1) explains each tab and how to use it, opening on the tab you're on. | [Using Stowdeck](#using-stowdeck) |
@@ -83,7 +83,7 @@ The [latest release](https://github.com/Ablation-Lab/stowdeck/releases/latest) o
   - It installs Stowdeck for you only, with no admin password, into `%LOCALAPPDATA%\Programs\Stowdeck`. That's the folder `install.cmd` uses, so it upgrades a copy installed that way in place.
   - It adds a Start menu shortcut, a desktop shortcut if you tick it, and an entry in **Settings > Apps** to uninstall it. At the end you can start Stowdeck straight away.
   - To update, run the newer installer. Close Stowdeck first (tray icon > **Exit**): setup won't run while it's open. Start with Windows keeps working.
-  - Uninstalling removes the app, its shortcuts and its Start with Windows entry, and keeps your settings, session names and snapshots in `%APPDATA%\Stowdeck`.
+  - Uninstalling removes the app, its shortcuts and its Start with Windows entry, and keeps your settings, session names, groups and snapshots in `%APPDATA%\Stowdeck`.
 - **`Stowdeck-<version>-portable.zip`, to run it without installing.**
   - Unblock the zip first (right-click it > **Properties** > tick **Unblock**), unzip it, then double-click `Stowdeck.exe`.
   - `README-portable.txt` inside explains where your data is kept and how to update and remove it.
@@ -128,7 +128,7 @@ Building from source needs the [.NET 10 SDK](https://dotnet.microsoft.com/downlo
 2. Close Stowdeck: right-click its tray icon and choose **Exit**, or close the window.
 3. Delete the app folder, `%LOCALAPPDATA%\Programs\Stowdeck`.
 4. Delete the skill folder, `%USERPROFILE%\.claude\skills\stowdeck`.
-5. Optionally, delete `%APPDATA%\Stowdeck`, which holds your snapshots, session names, settings, logs and cache (the `cache` folder holds Microsoft's .NET release information for the footer).
+5. Optionally, delete `%APPDATA%\Stowdeck`, which holds your snapshots, groups, session names, settings, logs and cache (the `cache` folder holds Microsoft's .NET release information for the footer). Keep it if you use Stowdeck Building: it keeps its names and groups there too.
 
 **Developing:** run `dotnet build`, then `dotnet test`. The development build is at `src\Stowdeck\bin\Debug\net10.0-windows\win-x64\Stowdeck.exe`. For everyday use, install it with `install.cmd`. You can also run `install.ps1` directly (`powershell -ExecutionPolicy Bypass -File install.ps1`). Without `-Interactive` it doesn't prompt; it stops with a message if Stowdeck is running. To build the three release downloads (installer, portable zip and single exe) into `installer\out`, run `powershell -ExecutionPolicy Bypass -File installer\build.ps1` on a clean working tree; it needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) and prints each file's size and SHA-256. To test install, upgrade and uninstall without touching your own install, build test installers with `installer\build.ps1 -UpgradeTest` (they go in `installer\out\test`) and run `installer\test-upgrade.ps1`.
 
@@ -182,11 +182,11 @@ A group is a named, coloured set of sessions and terminals. It stays until you d
 - If a closed session's conversation file has gone, the row says **Can't resume: its conversation file has gone** and its button is **Remove**, which takes it out of the group.
 - **Save** saves just that group as a [snapshot](#snapshots-save-and-open-a-set-of-sessions).
 - The heading's **⋯** menu has **Rename and edit…**, **Move up**, **Move down** and **Delete group…**. Deleting a group asks first, and never touches its sessions: open windows stay open and every conversation is kept.
-- When a session continues under a new ID, the new one takes its place in the group.
+- When a session continues under a new ID, the new one takes its place in the group, and keeps the name you gave it.
 
 **In Windows Terminal,** each group opens in its own window, with a tab per session in the group's colour. See [Settings](#settings).
 
-Groups are kept in `%APPDATA%\Stowdeck\groups.json`. If that file can't be read, Stowdeck says so, shows no groups and leaves the file as it is until you've corrected or moved it. If just one group in it can't be used, that one is left out, with a message, and stays in the file.
+Groups are kept in `%APPDATA%\Stowdeck\groups.json`. If that file can't be read, Stowdeck says so, goes on showing the groups it read before, and leaves the file as it is until you've corrected or moved it. If just one group in it can't be used, that one is left out, with a message, and stays in the file.
 
 ### Showing an open session
 
@@ -208,7 +208,7 @@ The same steps work on the Current, Recent and Snapshots tabs.
 2. Click **Open**, double-click the row, or select it and press Enter.
 3. The session opens in its project folder and runs `claude --resume <session-id>`, so you're back in the same conversation. It opens as a PowerShell window or a Windows Terminal tab, depending on [Settings](#settings). If you've named the session, the window or tab is titled with that name.
 
-To open a second window on a session that's already open, choose **Open a second copy…** in its **⋯** menu. You're asked first, and Enter cancels, because two windows writing to one conversation can mix up its history.
+To open a second window on a session that's already open, choose **Open a second copy…** in its **⋯** menu. You're asked first, and Enter cancels, because two windows writing to one conversation can mix up its history. You're asked too if the session was opened less than a minute ago, here, through Claude or by Stowdeck Building, and can't be seen running yet.
 
 When a session is skipped, a message lists it with the reason. The reasons are:
 - No folder was recorded for it.
@@ -218,6 +218,8 @@ When a session is skipped, a message lists it with the reason. The reasons are:
 - The folder path can't be used safely: it contains a double quote or a control character, isn't a full path, isn't a valid path, or contains invalid Unicode.
 - The session ID isn't a valid ID (for example, in a hand-edited snapshot).
 - The folder is a network (`\\server\…`) path and Claude Code is installed through npm (`claude.cmd`), which can't start in network folders.
+- It was opened less than a minute ago by Stowdeck, Claude or Stowdeck Building, or while Stowdeck was asking you something.
+- Another program was busy with Stowdeck's files for two seconds, so it wasn't clear whether it's being opened already. Try again.
 
 If **Windows Terminal tab** is chosen but Terminal isn't installed, sessions open as PowerShell windows instead, and a message says so.
 
@@ -237,6 +239,8 @@ Give any session your own name, so it's easy to spot, for example "Login fix" in
 
 Names are stored only in Stowdeck's own file, `%APPDATA%\Stowdeck\nicknames.json`, keyed by session ID. Claude Code's files are never changed. A snapshot keeps the name each session had when you saved it. A row needs a session ID to be named, so *unmatched* rows can't be.
 
+If that file can't be read, because it's damaged or another program has it open, Stowdeck says so above the list on the Current tab. It goes on showing the names it read before, and never writes over the file. When a conversation goes on under a new ID, your name for it goes along.
+
 Names you give a session inside Claude Code itself (its rename command, or `claude --name`) are already shown as that session's title.
 
 ### Starting a new session
@@ -246,8 +250,9 @@ Names you give a session inside Claude Code itself (its rename command, or `clau
    - Click one under **Recent project folders** (folders of running and recent sessions), or
    - Click **Browse…** to choose any folder, or type its full path.
 3. Optionally, type a **Name**.
-4. Click **Start**. A fresh Claude Code session starts in that folder, as a PowerShell window or Windows Terminal tab depending on [Settings](#settings).
-5. If you gave a name, the window or tab is titled with it. As soon as the new session appears under **Current** (usually within a few seconds), the name is attached to it, just as if you'd renamed it.
+4. Optionally, choose a **Model** (Fable, Opus, Sonnet or Haiku: the latest of each, as Claude Code picks it) and an **Effort** (Low to Max). **Default** leaves it to Claude Code. If the model doesn't have the effort level you chose, Claude Code uses the next lower one it does. If Windows has an environment variable `CLAUDE_CODE_EFFORT_LEVEL`, it wins, and the box says so. Set in Claude Code's own settings it wins too, but the box doesn't know about that.
+5. Click **Start**. A fresh Claude Code session starts in that folder, as a PowerShell window or Windows Terminal tab depending on [Settings](#settings).
+6. If you gave a name, the window or tab is titled with it, and the session has it as soon as it appears under **Current** (usually within a few seconds). If it hasn't appeared after five minutes, Stowdeck says so: it may be waiting for an answer in its window.
 
 If the folder doesn't exist, the dialog says so and nothing starts.
 
@@ -294,6 +299,7 @@ Terminals you've ticked on the [Terminals tab](#terminals-tab-other-agents-progr
 - For the snapshot: its name, when it was saved and its note.
 - One readable JSON file per snapshot, in `%APPDATA%\Stowdeck\snapshots\`, named like `2026-11-03_184000_end-of-day.json`. On the Snapshots tab, **Open folder** opens this folder.
 - A running session with no messages yet is saved without a session ID. Opening it starts a new session in that folder.
+- The order: sessions are saved window by window, in the order of their Windows Terminal tabs, and open again in that order. The box still lists the newest first. A tab that can't be told for sure, for example because you renamed it, goes by when its shell was started. Closed sessions come last. Terminals keep the order of their tabs too, but open after the sessions.
 
 Stowdeck 2.2 can read snapshots saved by 2.3, and keeps their groups if it renames one. Snapshots from before 2.3 have no groups, so they show as a plain list.
 
@@ -422,13 +428,19 @@ A row whose project folder is in a git repository with work that isn't saved to 
 
 Hover over it for the details: how many files are staged, modified, untracked or in conflict, the first few file names, how many commits are unpushed, the branch, and when it was checked.
 
-The check runs `git status --porcelain=v2 --branch -z --ignore-submodules=all` in the background, at most two at a time, and keeps each result for a minute, so the list never waits for it and it can lag a little behind your last commit. It runs with optional locks off, so it never writes to the repository, and with `core.fsmonitor` off.
+The check runs `git status --porcelain=v2 --branch -z --ignore-submodules=all --untracked-files=normal` in the background, at most two at a time, and keeps each result for a minute, so the list never waits for it and it can lag a little behind your last commit. It runs with optional locks off, so it never changes your files or git's own records, with `core.fsmonitor` off, and with fetching off. Git can't start any other program while it checks: Windows allows it one process. So Git LFS doesn't run either, and Stowdeck compares the files that are kept in it by itself. It doesn't follow links for that: a file behind a linked folder counts as modified as soon as its date is another. Of the `GIT_…` variables Stowdeck was started with, git gets only those that say where your own settings are.
+
+Good to know:
+- New files always count, also in a project whose settings tell `git status` not to show them (`status.showUntrackedFiles`).
+- `git status` can look into a folder that the project names, also one on another computer. That happens with a folder inside the project that has a `.git` of its own, and with odd names in the project's own list of files. Nothing is started through it, and any `git status` in that project does the same.
 
 Some repositories aren't checked, and are looked at again only every ten minutes:
 - network folders, and repositories whose git folder (for a worktree, the one its `.git` file points to) isn't local;
-- repositories whose own `.git\config` could make `git status` run a command or read files elsewhere: a filter driver (Git LFS's standard one is fine), `include`/`includeIf`, `core.worktree`, `core.excludesFile` or `core.attributesFile`, or object alternates. Skipped repositories are noted once per check in the launch log (`GITSKIP`);
+- repositories whose own config holds more than the usual settings. In the sections that `git status` uses (`core`, `diff`, `extensions`, `filter`, `lfs`) only settings on a fixed list are accepted, and of the filters only Git LFS's standard one. `include`/`includeIf`, `core.worktree`, `core.excludesFile`, `core.attributesFile` and object alternates aren't accepted either, nor is a config file that isn't written the way git writes it;
+- repositories that aren't whole, such as an empty `.git` folder. Skipped repositories are noted once per check in the launch log (`GITSKIP`);
 - a `.git` folder at a drive root or directly in your user folder (usually a dotfiles repository, not the project's);
-- a check that fails or takes more than 10 seconds.
+- a check that fails or takes more than 10 seconds. A partly cloned project (`git clone --filter`) can lose its badge this way: what isn't on this PC isn't fetched for it;
+- a check in which git wanted to start another program, such as a filter from your own git settings (`BLOCKED` in the launch log). That lasts until you commit, or until your own `git status` finds the files unchanged.
 
 ### Settings
 
@@ -493,7 +505,7 @@ Stowdeck.exe --help | --version
 - `--no-messages` leaves out each session's first and last messages, so the output has only titles, names, groups, folders, models, times, statuses and session IDs. The skill, the plugin and the MCP connector always use it.
 - `--hide-temp` leaves out untitled sessions in temp folders (your Windows temp folders and anything in them, or any folder named `Temp` or `tmp`), which are usually short throwaway runs from scripts and tools, and ends with a line saying how many were hidden. A session with a title or a name you gave it is always listed. The skill, the plugin and the MCP connector use it unless you ask for all sessions. The app's own lists always show everything.
 
-- `--snapshot` uses the same rules as the Save box. Matched sessions are saved with their groups, and unmatched or still-starting processes are skipped and listed. Without `--name` it's named after the groups in it, or the date.
+- `--snapshot` uses the same rules as the Save box. Matched sessions are saved with their groups, and unmatched or still-starting processes are skipped and listed. Without `--name` it's named after the groups in it, or the date. The order is that of your tabs, as in the app.
 - Exit codes: 0 means OK, 1 means nothing to do or an error, and 2 means a usage error.
 - PowerShell doesn't wait for GUI apps, so pipe the output: `Stowdeck.exe --list | Out-Host`.
 - `STOWDECK_SNAPSHOTS` sets a different snapshots folder, and `STOWDECK_DATA_DIR` a different folder for all of Stowdeck's own files (for trying a build without touching yours).
@@ -625,7 +637,7 @@ To remove it: delete the entry from `claude_desktop_config.json`, or run `claude
 
 **What it can do**
 - The three list tools are marked read-only. Claude Desktop and Claude Code ask you before using `save_snapshot`, `open_app` or `open_session`, unless you've chosen to always allow them.
-- `open_session` takes only a session ID, which must be a GUID. The folder comes from Claude Code's own record of that conversation, never from the request, and it's checked the same way **Open** checks it: the conversation must belong to that folder, and the folder must still exist. A session that's already running isn't opened a second time.
+- `open_session` takes only a session ID, which must be a GUID. The folder comes from Claude Code's own record of that conversation, never from the request, and it's checked the same way **Open** checks it: the conversation must belong to that folder, and the folder must still exist. A session that's already running, or was opened less than a minute ago, isn't opened a second time.
 - `open_session` and `open_app` go through the same gatekeeper and launch code as the app's **Open** button, and are logged in the [launch log](#safety) as `MCP: open session` or `MCP: open app`.
 - Notes and names are cleaned of control and invisible characters and capped (1,000 and 80 characters). Arguments the tools don't define are refused.
 - Opening a whole snapshot or group, and anything to do with other terminals, stays in the app.
@@ -651,14 +663,16 @@ To remove it: delete the entry from `claude_desktop_config.json`, or run `claude
 | Unregistered processes | `claude.exe` processes with no registry entry are still shown as *unmatched*, with their folder read from the process when Windows allows it. Elevated processes show "folder unknown". |
 | Session details | `%USERPROFILE%\.claude\projects\<encoded-folder>\<sessionId>.jsonl`. The app reads the `cwd`, `timestamp`, user messages, the model, effort and input token counts of replies, and the `ai-title`, `custom-title`, `last-prompt` and `continued-in` records. Files are append-only, so each one is parsed incrementally and cached. For a transcript over 8 MB, the first look reads only the first 256 KB and the last 1 MB. |
 | Folder checks | Done off the UI thread and cached, so an offline network drive can't freeze the window. |
-| Opening sessions | **PowerShell window:** `conhost.exe powershell -NoExit -EncodedCommand …`. Starting through conhost keeps it a real PowerShell window even when Windows' default terminal is Windows Terminal. **Windows Terminal tab:** `wt -w <window> new-tab -d <folder> powershell -NoExit -EncodedCommand …`. A group's window is `stowdeck-g-` and the group's id, and its tabs get `--tabColor` with one of six fixed colours. Both run `claude --resume <id>` in the session's folder. |
+| Opening sessions | **PowerShell window:** `conhost.exe powershell -NoExit -EncodedCommand …`. Starting through conhost keeps it a real PowerShell window even when Windows' default terminal is Windows Terminal. **Windows Terminal tab:** `wt -w <window> new-tab -d <folder> powershell -NoExit -EncodedCommand …`. A group's window is `stowdeck-g-` and the group's id, and its tabs get `--tabColor` with one of six fixed colours. Both run `claude --resume <id>` in the session's folder. A new session runs `claude --session-id <id>`, with an ID Stowdeck makes, and `--model` and `--effort` if you chose them. |
+| Opening a session once | Before anything is opened, its session ID is marked with a small file in `%APPDATA%\Stowdeck\opening`. The window, the MCP connector and Stowdeck Building all look for it first. A mark counts for a minute, or until the session is seen running. |
+| Sharing names and groups | `nicknames.json` and `groups.json` can be changed by more than one program. Each change is made while holding `shared.lock` in the same folder, from reading the file to swapping in the new one. If the lock isn't free within two seconds, nothing is changed and you're told. While its window is open or in the tray, Stowdeck says which folder it uses in a small piece of named memory, `Local\Stowdeck.Sign`. |
 | Groups | `%APPDATA%\Stowdeck\groups.json`: each group's id, name, colour, order, folder rules, session IDs and terminals. Written to a temporary file first and then swapped in. Unknown fields and entries that can't be used are written back as they were, and a change is made to the file as it is now, so your own edits aren't lost. |
 | Showing a window | The console window owned by the session's own process or the nearest one above it. For a Windows Terminal tab, that's a hidden window whose owner is the Terminal window the tab is in. |
-| Snapshots | Readable JSON in `%APPDATA%\Stowdeck\snapshots\`, with an optional note for the whole snapshot and per-session notes. |
+| Snapshots | Readable JSON in `%APPDATA%\Stowdeck\snapshots\`, with an optional note for the whole snapshot and per-session notes. For the order, the names of the tabs in each Windows Terminal window that's open are read by UI Automation, as a screen reader does, for at most 1.5 seconds. They're only compared, never saved or logged. |
 | Terminal sessions | One process-list snapshot (PID, parent, exe name), one pass over the desktop's console windows (class and owner only), then query-only handles on each terminal's own processes for the command line, start time and folder. Parent links are checked against start times, so a reused process ID can't attach a program to the wrong terminal. A scan takes a few milliseconds. |
 | Project tools | Which items apply comes from small local reads: `package.json` and the repository's `.git\config` (no git process). **Open folder**, **GitHub** and a running server's address go through `explorer.exe`, and **VS Code** starts `Code.exe`, each by full path with the folder or address as the only argument. **Remotion Studio** and **Dev server** use the same window or tab as Claude sessions: the script enters the project folder (or stops), then runs `npm.cmd run dev` or `npx.cmd remotion studio` by full path. "Already running" comes from the process list, command lines, start times, working folders and Windows' TCP listener table (`GetExtendedTcpTable`); nothing connects to the server. |
 | MCP connector | `Stowdeck.exe --mcp` reads JSON-RPC messages, one per line, from its standard input and writes the replies to its standard output. The list tools reuse the command line's own output with `--no-messages`. `open_session` and `open_app` use the same launch code as **Open**. Its standard input and output handles aren't passed on to the windows it opens. |
-| Uncommitted and unpushed work | A hidden, read-only `git status --porcelain=v2 --branch -z` per repository, off the UI thread, at most two at a time, cached for a minute. |
+| Uncommitted and unpushed work | A hidden, read-only `git status` per repository, with fixed options, off the UI thread, at most two at a time, cached for a minute. Git runs in a Windows job that allows one process. Files in Git LFS that git calls modified are compared with what's committed by Stowdeck itself (`git check-attr` says which they are). |
 | Opening saved terminals | The same window or tab as Claude sessions. The script enters the folder, then starts the saved program through .NET's process API with the saved arguments as one string, so neither PowerShell nor Stowdeck parses them. |
 
 `CLAUDE_CONFIG_DIR` is respected if set.
@@ -670,25 +684,26 @@ To remove it: delete the entry from `claude_desktop_config.json`, or run `claude
   - The gatekeeper stops Stowdeck's own code from launching things by accident (for example from a timer). It isn't a security boundary: it doesn't protect against other software running as you.
   - Background work has no such permission, so it can never launch anything. That covers auto-refresh, session detection, the tray and the command line.
   - Shell execution (URIs such as `ms-settings:`, documents, verbs) is refused, and so is `wt.exe` without a `new-tab` command. A test fails if any other code calls `Process.Start`.
-  - The only background processes are read-only `git` queries, run under the same rules: the version check described above, and `git status` for the [uncommitted-work check](#uncommitted-and-unpushed-work). Both run hidden, with optional locks and `core.fsmonitor` off and a timeout. Only `rev-list`, `rev-parse` and `status` with fixed arguments are allowed, and `status` doesn't run at all in a repository whose own config names a filter command, include files or locations elsewhere (see [which repositories aren't checked](#uncommitted-and-unpushed-work)). Its repeated checks are logged only when they fail or time out, so the log stays readable.
+  - The only background processes are read-only `git` queries, run under the same rules: the version check described above, and `git status` for the [uncommitted-work check](#uncommitted-and-unpushed-work). Both run hidden, with optional locks, `core.fsmonitor` and fetching off and a timeout, in a Windows job that allows one process, so git can't start another program. (`git --exec-path` runs before that, outside any project, to find git itself: for each git in the `PATH` until one can be used.) Only `rev-list`, `rev-parse`, `status` and `check-attr` with fixed arguments are allowed, and `status` doesn't run at all in a repository whose own config holds more than the usual settings (see [which repositories aren't checked](#uncommitted-and-unpushed-work)). Its repeated checks are logged only when they fail or time out, so the log stays readable.
   - The browser is only ever opened on a running server's `http://localhost:<port>/` address or a `https://github.com/owner/repo` page. Any other address is refused.
 - **Launch log.** Every launch, every refused attempt, each user action, and app start and exit are logged with a timestamp and the calling source line. The logs are in `%APPDATA%\Stowdeck\logs\launches-yyyy-MM-dd.log` and kept for 14 days. If a window ever opens that you didn't ask for, check the log for that time: no `LAUNCH` line means Stowdeck didn't open it.
   - **What's in it:** the program started and the first 300 characters of its arguments (which can include a full folder path and, for Windows Terminal, the tab title, so your session name), a purpose line with the folder names of the sessions opened, and, for the version check, the repository folder and git arguments. The session scripts themselves are base64, cut off at 300 characters. Snapshot notes are never logged.
   - `COMMAND` lines for saved terminals that were opened: the label, folder and the full command that ran (at most 4,000 characters), with likely passwords, tokens and keys replaced by `***`. The snapshot file itself stores the command unredacted, so it can be re-run, which is why the Save box marks commands that look like they contain one.
   - Every log line is one line: line breaks, control characters and invisible characters in a label, folder or command are written as `\uXXXX`, so nothing can forge or hide a log entry.
-  - Also logged: `DEBUG` lines when a registry entry is rejected because its process start time doesn't match (once per process, to make a future registry format change visible), and `ENV` lines naming (never showing the values of) unrecognised `CLAUDE*` variables passed on to a launched session.
+  - Also logged: `DEBUG` lines when a registry entry is rejected because its process start time doesn't match (once per process, to make a future registry format change visible) and for each saved snapshot (how many windows, tabs and terminals its order was made from), and `ENV` lines naming (never showing the values of) unrecognised `CLAUDE*` variables passed on to a launched session.
 - **Read-only detection.** The Terminals tab only reads: a process list, window classes and owners, command lines, start times and folders through query-only handles, and the headers of exe files on disk (to tell windowed programs from console ones). It never kills, signals, modifies or injects into any process.
 - **Other programs' windows: only Show, and only two things.** **Show** is the one place Stowdeck acts on another program's window. All it can do is restore the window if it's minimised and bring it to the front. It never types into, closes, moves or resizes a window.
   - It has its own small gatekeeper (`WindowGuard`), separate from the one for launches. Each click on **Show** (or Enter, or a double-click) gives permission for one window, once. Background work has no permission, so it's refused.
   - The window is found when you click, by a read-only look at window classes and owners. Just before it's shown, the gatekeeper checks that it's still the same PowerShell or Windows Terminal window, belonging to the same process.
   - Every use and every refusal is written to the launch log as a `SHOW` or `BLOCKED` line, with the session ID.
   - If the window can't be found, Stowdeck says so. **Show** never opens anything instead. A test fails if any other code calls a Windows function that acts on a window.
+  - Saving a snapshot reads the names of Windows Terminal's tabs, for their order. It never selects a tab or brings a window forward.
 - **The plugin and MCP connector.** They're read-only except for saving a snapshot and opening the app or a session, and they never show conversation text, only titles, names, groups, folders, models, times, statuses and session IDs. The connector runs only while Claude Desktop or Claude Code has it open, talks to them over standard input and output, and opens no network port. See [Claude Code plugin](#claude-code-plugin) and [MCP connector](#mcp-connector-claude-desktop-and-claude-code).
 - **Read-only towards Claude Code.** Session files and registry entries are opened read-only with full sharing. Processes are opened with query/read rights only. The app never writes to, deletes from or kills anything in Claude Code's files or processes. The one exception is the installer (not the app), which adds the skill folder described under [Install](#install--update).
 - **No command injection.**
   - Folder names, session names, titles and notes are never parsed as commands.
   - A group's name never reaches a command line. A launch knows only the group's id, which must be exactly 8 characters from a-z and 0-9, and its colour, which is always one of six fixed values. A test opens a group called `"; calc & $(calc)` and checks every process that would start.
-  - Each window or tab runs a base64 `-EncodedCommand` script. Its only dynamic values are single-quoted PowerShell literals, with every quote character doubled (including Unicode ‘ ’ quotes), and a session ID that must parse as a GUID. A session name reaches the window title only as such a literal.
+  - Each window or tab runs a base64 `-EncodedCommand` script. Its only dynamic values are single-quoted PowerShell literals, with every quote character doubled (including Unicode ‘ ’ quotes), and a session ID that must parse as a GUID. The model and effort for a new session are words from two fixed lists. A session name reaches the window title only as such a literal.
   - Windows Terminal tab titles are reduced to letters, digits, spaces and harmless punctuation, never `;`, `%`, quotes or backslashes. A title starting with `-` gets a `_` in front, so wt can't read it as one of its options.
   - A folder containing `;` or `%` is not passed to `-d` at all, because wt splits on `;` and expands `%VAR%`.
   - Session names are cleaned of control and invisible characters and capped at 80 characters. Notes are never passed to any process.
@@ -709,7 +724,7 @@ To remove it: delete the entry from `claude_desktop_config.json`, or run `claude
 - Node-based installs (`node.exe … claude-code`) are matched through the registry only. They won't appear as *unmatched* when unregistered.
 - The Terminals tab has its own limits: see [What it can and can't see](#terminals-tab-other-agents-programs-and-shells).
 - Project tools: a Studio or dev server running as administrator, or a Studio whose working folder can't be read and whose Remotion isn't in the project's `node_modules`, isn't recognised as running. A dev server started without `npm run dev` (for example `npx vite`, `pnpm dev` or `yarn dev`) isn't either. **GitHub** recognises `github.com` remotes only, not GitHub Enterprise or other hosts.
-- Uncommitted and unpushed work needs Git for Windows (`git.exe` on `PATH` or in its usual install folder). Without it, nothing is shown.
+- Uncommitted and unpushed work needs Git for Windows (`git.exe` on `PATH` or in its usual install folder; Cygwin's and MSYS2's own are passed over). Without it, nothing is shown.
 - **Show** finds PowerShell (console) windows and Windows Terminal windows. It can't find a session in an editor's built-in terminal, a window hidden in the notification area, or one running as administrator.
 - `claude.exe` is found in `%USERPROFILE%\.local\bin`, then on `PATH`, then as npm's `claude.cmd`. If none of these exist, the windows run `claude` and rely on `PATH`.
 

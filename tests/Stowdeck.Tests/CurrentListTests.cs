@@ -243,6 +243,7 @@ public sealed class GroupWindowTests : IDisposable
             Groups = Groups,
             Names = new NicknameStore(Path.Combine(_dir, "names.json")),
             Snapshots = new SnapshotStore(Path.Combine(_dir, "snapshots")),
+            Marks = new OpenMarks(_dir),
             Terminals = new TerminalScanner(new TerminalScanner.Source(() => _procs, () => _consoles, p => new Native.ProcessFacts(@"C:\Tools\" + _procs.FirstOrDefault(x => x.Pid == p).ExeName, 1000 + p, null),
                 p => p % 10 == 1 ? "codex.exe" : "cmd.exe", _ => Folder(1), _ => false, 1, null)),
         });
@@ -343,6 +344,16 @@ public sealed class GroupWindowTests : IDisposable
         Assert.Equal(new[] { (G(2), "folder"), (G(3), "hand") }, g.Sessions.Select(s => (s.Id, s.AddedBy)));
         Assert.Equal(DateTimeOffset.Parse("2026-01-01T00:00:00Z"), g.Folders[0].Since);
 
+        w.ShowGroupBox = box => // the other app changes the group while the box is open
+        {
+            Groups.Update(d => { var o = GroupRules.Create(d, "Other", "teal"); d.Find(id)!.Name = "Billing"; return GroupRules.Move(d, new[] { new GroupMember(G(3), Folder(3), "t") }, o.Id, DateTimeOffset.Now); });
+            box.ColourList.Items.Cast<GroupWindow.ColourChoice>().ToList().ForEach(c => c.IsChecked = c.Key == "pink");
+            return true;
+        };
+        Click(Item(w.BuildGroupMenu(w.CurrentList.Items.OfType<GroupHeadingRow>().First()), "Rename and edit…"));
+        await Settle(w);
+        Assert.Equal(("Billing", "pink", "Other"), (Groups.Current.Find(id)!.Name, Groups.Current.Find(id)!.Colour, GroupRules.GroupOf(Groups.Current, G(3))?.Name));
+
         w.ShowGroupBox = _ => false; // Cancel
         var before = File.ReadAllText(Groups.FilePath);
         Click(Item(w.BuildGroupMenu(w.CurrentList.Items.OfType<GroupHeadingRow>().First()), "Rename and edit…"));
@@ -432,6 +443,84 @@ public sealed class GroupWindowTests : IDisposable
         Assert.False(Item(w.BuildRowMenu(row, NoTools, null, new[] { row }), "Move to group").IsEnabled);
         await Settle(w);
         Assert.Equal("{ \"groups\": [ oops", File.ReadAllText(path));
+        w.Close();
+    });
+
+    [Fact]
+    public Task TheRenameBoxSavesOnlyWhatYouTyped() => UiThread.Run(async () =>
+    {
+        var names = new NicknameStore(Path.Combine(_dir, "names.json"));
+        var w = await Open();
+        var row = w.CurrentList.Items.OfType<CurrentRow>().First(r => r.SessionId == G(1));
+        void Rename(Action<InputDialog> inTheBox)
+        {
+            w.ShowNameBox = box => { inTheBox(box); return true; };
+            Click(Item(w.BuildRowMenu(row, NoTools, null, new[] { row }), "Rename…"));
+        }
+        Rename(box => // you type nothing, and meanwhile the other app names it and the list is refreshed
+        {
+            Assert.Equal("Task number 1", box.ValueBox.Text);
+            names.Set(G(1), "Billing");
+            row.Nickname = "Billing";
+        });
+        Assert.Equal("Billing", names.Get(G(1)));
+        Rename(box => box.ValueBox.Text = "Mine");
+        Assert.Equal(("Mine", "Mine"), (names.Get(G(1)), row.MainLabel));
+        Rename(box => { box.ValueBox.Text = " "; Assert.True(box.CanSave); }); // back to its own title
+        Assert.Equal((null, "Task number 1"), (names.Get(G(1)), row.MainLabel));
+        Assert.False(new InputDialog("Rename snapshot", "New name:", "").CanSave); // a snapshot always has a name
+        Assert.Empty(_asked);
+        w.Close();
+    });
+
+    /// <summary>One refresh that can't save says nothing: somebody else is saving. A file that stays read-only is said.</summary>
+    [Fact]
+    public Task AGroupsFileThatCantBeWrittenForLongIsSaid() => UiThread.Run(async () =>
+    {
+        Groups.Update(d => { GroupRules.SetFolders(d, GroupRules.Create(d, "Apps", "teal"), new[] { Folder(1) }, DateTimeOffset.Parse("2026-01-01T00:00:00Z")); return true; }); // so a refresh wants to save
+        File.SetAttributes(Groups.FilePath, FileAttributes.ReadOnly);
+        try
+        {
+            var w = await Open();
+            Assert.Equal(System.Windows.Visibility.Collapsed, w.GroupProblem.Visibility);
+            for (int i = 0; i < 3; i++) await Settle(w);
+            Assert.Contains("read-only", w.GroupProblem.Text);
+            File.SetAttributes(Groups.FilePath, FileAttributes.Normal);
+            await Settle(w);
+            Assert.Equal(System.Windows.Visibility.Collapsed, w.GroupProblem.Visibility);
+            w.Close();
+        }
+        finally { File.SetAttributes(Groups.FilePath, FileAttributes.Normal); }
+    });
+
+    [Fact]
+    public Task DamagedNamesAreSaidAndThoseReadBeforeStillShow() => UiThread.Run(async () =>
+    {
+        var path = Path.Combine(_dir, "names.json");
+        new NicknameStore(path).Set(G(1), "Recipe app 1");
+        var w = await Open();
+        Assert.Equal(System.Windows.Visibility.Collapsed, w.GroupProblem.Visibility);
+        File.WriteAllText(path, "{ oops");
+        await Settle(w);
+        Assert.Contains(path, w.GroupProblem.Text);
+        Assert.Contains("Recipe app 1", Listed(w));
+        Assert.Equal("{ oops", File.ReadAllText(path));
+        w.Close();
+    });
+
+    [Fact]
+    public Task ARefreshHandsOnNamesAndTakesAwayMarks() => UiThread.Run(async () =>
+    {
+        var names = new NicknameStore(Path.Combine(_dir, "names.json"));
+        names.Set(G(5), "Recipe app 5"); // closed, and it went on as 1
+        File.AppendAllText(Path.Combine(_dir, "projects", SessionStore.EncodeProjectDir(Folder(5)), G(5) + ".jsonl"), JsonSerializer.Serialize(new { type = "continued-in", continuedInSessionId = G(1), timestamp = "2026-12-01T11:00:00Z" }) + "\n");
+        var building = new OpenMarks(_dir, "Stowdeck Building");
+        building.Take(G(2));
+        await Task.Delay(50);
+        var w = await Open();
+        Assert.Equal("Recipe app 5", names.Get(G(1)));
+        Assert.Contains("Recipe app 5", Listed(w));
+        Assert.Null(building.Find(G(2))); // it's running, and that says enough
         w.Close();
     });
 

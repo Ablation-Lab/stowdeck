@@ -49,6 +49,10 @@ public static class Program
             return 0;
         }
 
+        // From here on names and groups may be changed: Stowdeck Building can see that this version shares them.
+        using var sign = RunningSign.Show(AppPaths.DataDir, BuildInfo.Current.Version);
+        if (sign == null) LaunchGuard.LogEvent("APP", "couldn't show the sign that Stowdeck is running");
+
         // At sign-in (--startup) nothing pops up: the move is just tried again on the next start.
         if (!startInTray) ReportMove(moved);
         var app = new App { StartInTray = startInTray };

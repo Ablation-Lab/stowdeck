@@ -129,6 +129,8 @@ public sealed class LaunchGuardTests : IDisposable
             var text = File.ReadAllText(file);
             var name = Path.GetFileName(file);
             if (name != "LaunchGuard.cs" && Regex.IsMatch(text, @"Process\.Start\s*\(")) offenders.Add(name + ": Process.Start");
+            if (name != "LoneProcess.cs" && Regex.IsMatch(text, @"CreateProcess\w*\s*\(")) offenders.Add(name + ": CreateProcess");
+            if (name != "LaunchGuard.cs" && text.Contains("LoneProcess.Run")) offenders.Add(name + ": LoneProcess.Run");
             if (Regex.IsMatch(text, @"UseShellExecute\s*=\s*true")) offenders.Add(name + ": UseShellExecute = true");
             if (Regex.IsMatch(text, @"ShellExecute(Ex)?\s*\(")) offenders.Add(name + ": ShellExecute");
         }

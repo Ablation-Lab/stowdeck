@@ -26,7 +26,7 @@ public sealed class ThemeTests
                     new MainWindow(),
                     new SettingsWindow(),
                     new InputDialog("t", "p", "v"),
-                    new SaveSnapshotWindow(new List<SaveCandidate> { new() { ProjectDir = @"C:\x" } }),
+                    new SaveSnapshotWindow(new List<SaveCandidate> { new() { ProjectDir = @"C:\x" } }, Task.FromResult),
                     new NewSessionWindow(new List<string> { @"C:\Projects\demo" }),
                     new HelpWindow(HelpContent.Terminals),
                     new GroupWindow(null, new List<GroupCandidate>(), "teal", _ => null),

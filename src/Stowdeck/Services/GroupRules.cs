@@ -5,6 +5,10 @@ namespace Stowdeck.Services;
 /// <summary>A session being placed in a group by hand, or seen open: what a group remembers about it.</summary>
 public sealed record GroupMember(string Id, string? Folder, string? Title, DateTimeOffset? Started = null);
 
+/// <summary>What you changed in the group box, against how it opened. Null for a name or colour you left alone.</summary>
+public sealed record GroupEdit(string? Name, string? Colour, IReadOnlyList<GroupMember> Added, IReadOnlyList<GroupMember> Removed,
+    IReadOnlyList<string> AddedFolders, IReadOnlyList<string> RemovedFolders);
+
 /// <summary>
 /// Which group a session is in. One at most; a group chosen by hand always beats a folder rule; a folder rule only adds
 /// new sessions, in exactly its folder. All of it works on a <see cref="GroupData"/> in memory (<see cref="GroupStore"/>
@@ -27,6 +31,24 @@ public static class GroupRules
     {
         if (session.Started is not { } started || data.ByHand.Any(h => Same(h.Id, session.Id))) return null;
         return data.InOrder.FirstOrDefault(g => g.Folders.Any(f => started >= f.Since && FolderPath.Same(f.Path, session.Folder)));
+    }
+
+    /// <summary>
+    /// The conversations a session went on in, one after the other, as far as they exist. Empty when it didn't, or when
+    /// the records lead round in a circle.
+    /// </summary>
+    internal static List<string> Continuations(string id, string? folder, IReadOnlySet<string> openIds, Func<string, string?, SessionInfo?> lookup)
+    {
+        var went = new List<string>();
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { id };
+        for (int i = 0; i < MaxContinuations; i++)
+        {
+            if (lookup(went.LastOrDefault() ?? id, folder)?.ContinuedIn is not { } next || !SessionStore.IsValidSessionId(next)) break;
+            if (!visited.Add(next)) return new List<string>();
+            if (!openIds.Contains(next) && lookup(next, folder) == null) break; // not there (yet)
+            went.Add(next);
+        }
+        return went;
     }
 
     /// <summary>
@@ -83,21 +105,7 @@ public static class GroupRules
         bool changed = false;
         var openIds = open.Select(o => o.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // The conversation a session went on in, followed to the last one that exists. Null when it didn't, or when the
-        // records lead round in a circle.
-        string? Continuation(string id, string? folder)
-        {
-            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { id };
-            string current = id;
-            for (int i = 0; i < MaxContinuations; i++)
-            {
-                if (lookup(current, folder)?.ContinuedIn is not { } next || !SessionStore.IsValidSessionId(next)) break;
-                if (!visited.Add(next)) return null;
-                if (!openIds.Contains(next) && lookup(next, folder) == null) break; // not there (yet)
-                current = next;
-            }
-            return Same(current, id) ? null : current;
-        }
+        string? Continuation(string id, string? folder) => Continuations(id, folder, openIds, lookup).LastOrDefault();
 
         // A session that went on under a new ID: the new one takes its place, unless the old one is open again.
         foreach (var group in data.Groups)
@@ -178,6 +186,21 @@ public static class GroupRules
         };
         data.Groups.Add(group);
         return group;
+    }
+
+    /// <summary>
+    /// Saves what you changed in the group box, and only that: somebody else may have changed the group while it was open.
+    /// What you unticked is taken out of this group only, not out of one it has been moved to since. False if the group has gone.
+    /// </summary>
+    public static bool Edit(GroupData data, string groupId, GroupEdit edit, DateTimeOffset now)
+    {
+        if (data.Find(groupId) is not { } group) return false;
+        if (edit.Name != null) group.Name = edit.Name;
+        if (edit.Colour != null) group.Colour = edit.Colour;
+        Move(data, edit.Removed.Where(m => GroupOf(data, m.Id) == group).ToList(), null, now);
+        Move(data, edit.Added, groupId, now);
+        ChangeFolders(data, group, edit.AddedFolders, edit.RemovedFolders, now);
+        return true;
     }
 
     /// <summary>Swaps a group with its neighbour. False at the end of the list.</summary>

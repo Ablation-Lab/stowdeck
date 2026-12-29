@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -37,13 +39,12 @@ public static class GitRepo
         return null;
     }
 
-    /// <summary>A fully qualified local path: not a network share or device path (\\server, \\?\, //).</summary>
+    /// <summary>A fully qualified local path, with its drive letter: not a network share or device path (\\server, \\?\, //).</summary>
     internal static bool IsLocal(string path)
     {
         try
         {
-            return !path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith("//", StringComparison.Ordinal) &&
-                   Path.IsPathFullyQualified(path);
+            return path.Length > 2 && path[1] == ':' && Path.IsPathFullyQualified(path);
         }
         catch (Exception)
         {
@@ -61,24 +62,11 @@ public static class GitRepo
         try
         {
             var dotGit = Path.Combine(root, ".git");
-            if (Directory.Exists(dotGit)) return (dotGit, dotGit);
-            if (!File.Exists(dotGit) || new FileInfo(dotGit).Length > 4096) return null;
-            var line = File.ReadLines(dotGit).FirstOrDefault(l => l.StartsWith("gitdir:", StringComparison.Ordinal));
-            if (line == null) return null;
-            var target = line["gitdir:".Length..].Trim();
-            if (!IsLocalOrRelative(target)) return null;
-            var gitDir = Path.GetFullPath(Path.Combine(root, target));
-            if (!IsLocal(gitDir)) return null;
-            var common = gitDir;
+            var gitDir = Directory.Exists(dotGit) ? dotGit : NamedIn(dotGit, "gitdir: ", root);
+            if (gitDir == null) return null;
             var commonFile = Path.Combine(gitDir, "commondir");
-            if (File.Exists(commonFile))
-            {
-                var c = File.ReadAllText(commonFile).Trim();
-                if (!IsLocalOrRelative(c)) return null;
-                common = Path.GetFullPath(Path.Combine(gitDir, c));
-                if (!IsLocal(common)) return null;
-            }
-            return (gitDir, common);
+            var common = File.Exists(commonFile) ? NamedIn(commonFile, "", gitDir) : gitDir;
+            return common == null ? null : (gitDir, common);
         }
         catch (Exception)
         {
@@ -86,21 +74,40 @@ public static class GitRepo
         }
     }
 
-    /// <summary>A local full path, or a relative one (no network path, and no drive-relative "C:x" or stream ':').</summary>
+    /// <summary>The folder that a small file of git's names, taken letter for letter as git does. Null unless it's a local path.</summary>
+    private static string? NamedIn(string file, string prefix, string from)
+    {
+        if (!File.Exists(file) || new FileInfo(file).Length > 4096) return null;
+        var text = Read(file).TrimEnd('\r', '\n');
+        if (!text.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var path = text[prefix.Length..];
+        if (path != path.Trim() || path.Any(c => char.IsControl(c) || c == '\uFFFD') || !IsLocalOrRelative(path)) return null;
+        var full = Path.GetFullPath(Path.Combine(from, path));
+        bool sameDrive = string.Equals(Path.GetPathRoot(full), Path.GetPathRoot(Path.GetFullPath(from)), StringComparison.OrdinalIgnoreCase);
+        return IsLocal(full) && (sameDrive || !IsNetworkDrive(full)) ? full : null;
+    }
+
+    /// <summary>A small file's text, byte for byte as git reads it (File.ReadAllText drops a mark at the start).</summary>
+    private static string Read(string file) => Encoding.UTF8.GetString(File.ReadAllBytes(file));
+
+    /// <summary>Whether a path's drive letter stands for a folder on another computer. (Replaced in tests.)</summary>
+    internal static Func<string, bool> IsNetworkDrive = path => new DriveInfo(path).DriveType == DriveType.Network;
+
+    /// <summary>A local full path, or a relative one (no network path, and no drive-relative "C:x", "\x" or stream ':').</summary>
     private static bool IsLocalOrRelative(string p)
     {
         if (p.Length == 0 || p.StartsWith(@"\\", StringComparison.Ordinal) || p.StartsWith("//", StringComparison.Ordinal)) return false;
-        return Path.IsPathFullyQualified(p) ? IsLocal(p) : !p.Contains(':');
+        return Path.IsPathFullyQualified(p) ? IsLocal(p) : !p.Contains(':') && !Path.IsPathRooted(p);
     }
 
     /// <summary>The repository's config file: .git\config, or for a worktree the shared one. Null if it isn't local.</summary>
     internal static string? ConfigPath(string root) => GitDirs(root) is { } d ? Path.Combine(d.CommonDir, "config") : null;
 
     /// <summary>
-    /// Why git status shouldn't run in this repository in the background, or null. git status can run commands the
-    /// repository's own config names: filter drivers (clean/process, run when a file's timestamp changed), and it
-    /// follows include files, a separate work tree and object alternates, which could point anywhere. A repository
-    /// using any of these simply gets no badge. Git LFS's standard filter is allowed.
+    /// Why git status shouldn't run in this repository in the background, or null. Git follows a repository's own
+    /// config, which can name commands to run (filters) and files elsewhere. So it only runs in a whole repository
+    /// whose config is written the way git writes it and, in the sections git status uses, holds nothing but the
+    /// settings in <see cref="Allowed"/>. Any other simply gets no badge. Git LFS's standard filter is allowed (and not used: see <see cref="LfsFiles"/>).
     /// </summary>
     internal static string? UnsafeForStatus(string root)
     {
@@ -108,13 +115,17 @@ public static class GitRepo
         try
         {
             if (File.Exists(Path.Combine(dirs.CommonDir, "objects", "info", "alternates"))) return "object alternates";
-            var config = Path.Combine(dirs.CommonDir, "config");
-            if (!File.Exists(config)) return null;
-            if (new FileInfo(config).Length > 1024 * 1024) return "config too big to check";
-            var why = UnsafeConfig(File.ReadAllText(config));
-            if (why != null) return why;
-            var worktreeConfig = Path.Combine(dirs.GitDir, "config.worktree");
-            return File.Exists(worktreeConfig) ? UnsafeConfig(File.ReadAllText(worktreeConfig)) : null;
+            // (where git finds none here, it looks for one further out)
+            if (!Directory.Exists(Path.Combine(dirs.CommonDir, "objects")) || !Directory.Exists(Path.Combine(dirs.CommonDir, "refs")) ||
+                !Head.IsMatch(Read(Path.Combine(dirs.GitDir, "HEAD"))))
+                return "it isn't a whole repository";
+            foreach (var config in new[] { Path.Combine(dirs.CommonDir, "config"), Path.Combine(dirs.GitDir, "config.worktree") })
+            {
+                if (!File.Exists(config)) continue;
+                if (new FileInfo(config).Length > 1024 * 1024) return "config too big to check";
+                if (UnsafeConfig(Read(config)) is { } why) return why;
+            }
+            return null;
         }
         catch (Exception)
         {
@@ -122,34 +133,59 @@ public static class GitRepo
         }
     }
 
+    private static readonly Regex Head = new(@"\A(ref: refs/|[0-9a-f]{40})", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// What a repository's config may hold in the sections git status uses. Other sections are for other git commands
+    /// and other tools. The few settings here that name a program are for commands Stowdeck never runs, or are switched
+    /// off when it runs git (see <see cref="LaunchGuard.RunReadOnlyGit"/>).
+    /// </summary>
+    private static readonly Dictionary<string, string[]> Allowed = new(StringComparer.Ordinal)
+    {
+        ["core"] = ("abbrev autocrlf bare bigfilethreshold checkstat commentchar commentstring commitgraph compression deltabasecachelimit editor eol " +
+                    "filemode fscache fsmonitor fsync fsyncmethod fsyncobjectfiles hidedotfiles hookspath ignorecase ignorestat logallrefupdates longpaths " +
+                    "loosecompression multipackindex notesref packedgitlimit packedgitwindowsize pager precomposeunicode preloadindex protecthfs protectntfs " +
+                    "quotepath repositoryformatversion safecrlf sharedrepository sparsecheckout sparsecheckoutcone splitindex sshcommand symlinks trustctime " +
+                    "untrackedcache usereplacerefs warnambiguousrefs whitespace").Split(' '),
+        ["extensions"] = "compatobjectformat noop objectformat partialclone preciousobjects refstorage relativeworktrees worktreeconfig".Split(' '),
+        ["diff"] = ("algorithm autorefreshindex binary cachetextconv colormoved colormovedws command context dstprefix external guitool ignoresubmodules " +
+                    "indentheuristic interhunkcontext mnemonicprefix noprefix relative renamelimit renames srcprefix statgraphwidth statnamewidth submodule " +
+                    "suppressblankempty textconv tool trustexitcode wordregex wserrorhighlight xfuncname").Split(' '),
+        ["filter"] = "clean process required smudge".Split(' '),
+        ["lfs"] = ("access activitytimeout allowincompletepush batch concurrenttransfers dialtimeout fetchexclude fetchinclude fetchrecentalways " +
+                   "fetchrecentcommitsdays fetchrecentrefsdays fetchrecentremoterefs keepalive locksverify pruneoffsetdays pushurl " +
+                   "repositoryformatversion setlockablereadonly skipdownloaderrors tlstimeout url").Split(' '),
+    };
+
     private static readonly HashSet<string> LfsFilterValues = new(StringComparer.Ordinal)
-        { "git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs filter-process", "true" };
+        { "git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs filter-process" };
+
+    // A section's name, or one setting, alone on its line: how git writes them.
+    private static readonly Regex Section = new(@"\A\[([A-Za-z0-9-]+)(?:[ \t]+""((?:[^""\\]|\\.)*)"")?\][ \t]*(?:[#;].*)?\z", RegexOptions.CultureInvariant);
+    private static readonly Regex Setting = new(@"\A([A-Za-z][A-Za-z0-9-]*)[ \t]*(?:=(.*))?\z", RegexOptions.CultureInvariant);
 
     internal static string? UnsafeConfig(string configText)
     {
-        string section = "";
+        string section = "", name = "";
         foreach (var raw in configText.Split('\n'))
         {
-            var line = raw.Trim();
+            var line = raw.Trim(' ', '\t', '\r', '\uFEFF');
             if (line.Length == 0 || line[0] is '#' or ';') continue;
-            if (line[0] == '[')
+            if (Section.Match(line) is { Success: true } s)
             {
-                var end = line.IndexOf(']');
-                section = (end > 0 ? line[1..end] : line[1..]).Trim().ToLowerInvariant();
-                if (section.StartsWith("include", StringComparison.Ordinal)) return "it includes other config files";
-                if (section.StartsWith("filter", StringComparison.Ordinal) && !section.StartsWith("filter \"lfs\"", StringComparison.Ordinal))
-                    return "it defines a filter";
+                (section, name) = (s.Groups[1].Value.ToLowerInvariant(), s.Groups[2].Value);
+                if (section is "include" or "includeif") return "it includes other config files";
+                if (section == "filter" && name != "lfs") return "it defines a filter";
                 continue;
             }
-            var eq = line.IndexOf('=');
-            var key = (eq >= 0 ? line[..eq] : line).Trim().ToLowerInvariant();
-            var value = eq >= 0 ? line[(eq + 1)..].Trim().Trim('"') : "";
-            // (core.fsmonitor is always switched off on the command line, so it doesn't matter here.)
-            if (section == "core" && key is "worktree" or "attributesfile" or "excludesfile") return "core." + key + " is set";
-            if (section.StartsWith("filter \"lfs\"", StringComparison.Ordinal) && key is "clean" or "smudge" or "process" && !LfsFilterValues.Contains(value))
-                return "its LFS filter isn't the standard one";
-            if (section.StartsWith("filter \"lfs\"", StringComparison.Ordinal) && key is not ("clean" or "smudge" or "process" or "required"))
-                return "its LFS filter has unexpected settings";
+            // (an odd number of \ at the end: the next line belongs to this one)
+            if (Setting.Match(line) is not { Success: true } m || (line.Length - line.TrimEnd('\\').Length) % 2 != 0)
+                return "its config isn't written the usual way";
+            var key = m.Groups[1].Value.ToLowerInvariant();
+            var value = m.Groups[2].Value.Trim(' ', '\t').Trim('"');
+            if (section == "filter" && key != "required" && !LfsFilterValues.Contains(value)) return "its LFS filter isn't the standard one";
+            if (Allowed.TryGetValue(section, out var allowed) && !allowed.Contains(key) || key == "refstorage" && value is not ("files" or "reftable"))
+                return $"{section}.{key} is set";
         }
         return null;
     }
@@ -260,7 +296,8 @@ public sealed record GitState(
     /// Parses <c>git status --porcelain=v2 --branch -z</c>. A branch without an upstream counts as unpushed only when the
     /// repository has a remote to push to and the branch has commits.
     /// </summary>
-    public static GitState Parse(string output, bool hasRemote, DateTime checkedAt)
+    /// <param name="unchanged">Files that git calls modified and that aren't (see <see cref="LfsFiles"/>).</param>
+    public static GitState Parse(string output, bool hasRemote, DateTime checkedAt, IReadOnlySet<string>? unchanged = null)
     {
         string? oid = null, head = null, upstream = null;
         int ahead = 0, behind = 0, staged = 0, modified = 0, untracked = 0, conflicts = 0;
@@ -298,9 +335,10 @@ public sealed record GitState(
                 {
                     var f = r.Split(' ', r[0] == '1' ? 9 : 10);
                     if (f.Length < (r[0] == '1' ? 9 : 10)) continue;
-                    if (f[1][0] != '.') staged++;
-                    if (f[1].Length > 1 && f[1][1] != '.') modified++;
-                    path = f[^1];
+                    bool isStaged = f[1][0] != '.', isModified = f[1].Length > 1 && f[1][1] != '.' && unchanged?.Contains(f[^1]) != true;
+                    if (isStaged) staged++;
+                    if (isModified) modified++;
+                    if (isStaged || isModified) path = f[^1];
                     if (r[0] == '2') i++; // a rename or copy is followed by its original path
                     break;
                 }
@@ -326,6 +364,94 @@ public sealed record GitState(
 }
 
 /// <summary>
+/// Whether files kept in Git LFS changed. What's committed of such a file is a few lines with its hash and size, and
+/// git compares it by starting git-lfs, which it can't here. So git status calls every one with another date
+/// modified, and those are compared here.
+/// </summary>
+internal static class LfsFiles
+{
+    /// <summary>
+    /// How long git is asked, run after run, which of thousands of changed files are in LFS. If none was until then, the
+    /// project doesn't use it, most likely, and the rest counts as git says.
+    /// </summary>
+    internal static readonly TimeSpan Asking = TimeSpan.FromSeconds(2);
+
+    /// <summary>The files in git status's output that git calls modified and that are as they were committed. Null if that couldn't be found out in time.</summary>
+    /// <param name="attributes">Runs git check-attr for these files; null if it failed.</param>
+    internal static IReadOnlySet<string>? Unchanged(string root, string output, Func<IReadOnlyList<string>, string?> attributes, TimeSpan timeout)
+    {
+        var began = Stopwatch.GetTimestamp();
+        var modified = Modified(output);
+        var same = new HashSet<string>(StringComparer.Ordinal);
+        bool any = false;
+        var paths = modified.Keys.ToList();
+        for (int from = 0, to; from < paths.Count; from = to)
+        {
+            var taken = Stopwatch.GetElapsedTime(began);
+            if (from > 0 && !any && taken > Asking) return same;
+            if (from > 0 && taken > timeout) return null;
+            int length = paths[from].Length;
+            for (to = from + 1; to < paths.Count && (length += paths[to].Length + 3) < 20_000; to++) { } // a command line takes 32,000 letters
+            if (attributes(paths.GetRange(from, to - from)) is not { } said) return null;
+            var parts = said.Split('\0'); // path, "filter", value
+            for (int i = 0; i + 2 < parts.Length; i += 3)
+            {
+                if (parts[i + 2] != "lfs" || !modified.TryGetValue(parts[i], out var committed)) continue;
+                any = true;
+                if (Pointer(root, parts[i], committed.Length, () => Stopwatch.GetElapsedTime(began) > timeout, out bool late) == committed) same.Add(parts[i]);
+                if (late) return null;
+            }
+        }
+        return same;
+    }
+
+    /// <summary>The ordinary files that git calls modified (their contents, not their kind), with the hash of what's committed or staged.</summary>
+    private static Dictionary<string, string> Modified(string output)
+    {
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        var records = output.Split('\0');
+        for (int i = 0; i < records.Length; i++)
+        {
+            bool renamed = records[i].StartsWith("2 ", StringComparison.Ordinal);
+            if (!renamed && !records[i].StartsWith("1 ", StringComparison.Ordinal)) continue;
+            var f = records[i].Split(' ', renamed ? 10 : 9); // 1 XY sub mH mI mW hH hI path
+            if (renamed) i++;
+            if (f.Length == (renamed ? 10 : 9) && f[1].Length == 2 && f[1][1] == 'M' && f[4] == f[5] && f[5].StartsWith("100", StringComparison.Ordinal)) found[f[^1]] = f[7];
+        }
+        return found;
+    }
+
+    /// <summary>The hash git gives to what LFS commits for this file, or null. A link is never followed, neither the file itself nor a folder on the way.</summary>
+    private static string? Pointer(string root, string path, int hashLength, Func<bool> isLate, out bool late)
+    {
+        late = false;
+        try
+        {
+            var file = Path.GetFullPath(Path.Combine(root, path));
+            if (new FileInfo(file).LinkTarget != null) return null;
+            for (var dir = Path.GetDirectoryName(file); dir?.Length > root.Length; dir = Path.GetDirectoryName(dir))
+                if (new DirectoryInfo(dir).LinkTarget != null) return null;
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
+            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer = new byte[1 << 20];
+            long size = 0;
+            for (int n; (n = stream.Read(buffer)) > 0; size += n)
+            {
+                sha.AppendData(buffer, 0, n);
+                if (late = isLate()) return null;
+            }
+            var pointer = $"version https://git-lfs.github.com/spec/v1\noid sha256:{Convert.ToHexStringLower(sha.GetHashAndReset())}\nsize {size}\n";
+            var blob = Encoding.ASCII.GetBytes($"blob {pointer.Length}\0{pointer}");
+            return Convert.ToHexStringLower(hashLength == 64 ? SHA256.HashData(blob) : SHA1.HashData(blob));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null; // as git said, then
+        }
+    }
+}
+
+/// <summary>
 /// The badge's background checks: git status per project folder, at most two at a time, each result kept for a minute
 /// (ten minutes when there's no result: not a repository, skipped as unsafe, timed out or failed).
 /// Nothing here ever runs on the UI thread, and a slow or failing repository just has no badge.
@@ -335,7 +461,8 @@ public sealed class GitStatusCache
     public static readonly TimeSpan Fresh = TimeSpan.FromSeconds(60);
     /// <summary>Not a repository, skipped, timed out or failed: looked at again only after this long.</summary>
     public static readonly TimeSpan RetryNoState = TimeSpan.FromMinutes(10);
-    private static readonly string[] StatusArgs = { "--porcelain=v2", "--branch", "-z", "--ignore-submodules=all" };
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
+    private static readonly string[] StatusArgs = { "--porcelain=v2", "--branch", "-z", "--ignore-submodules=all", "--untracked-files=normal" };
 
     private sealed record Entry(GitState? State, DateTime CheckedAt);
 
@@ -389,7 +516,6 @@ public sealed class GitStatusCache
     internal static string Key(string folder) => folder.TrimEnd('\\', '/');
 
     private static string? _git;
-    private static bool _gitLooked;
 
     /// <summary>git status for the folder's repository, or null if it isn't one, git isn't installed, or it fails.</summary>
     internal static GitState? Query(string folder)
@@ -400,10 +526,12 @@ public sealed class GitStatusCache
             LaunchGuard.LogEvent("GITSKIP", $"repo={root}  reason={why} (no uncommitted changes badge for it)");
             return null;
         }
-        if (!_gitLooked) { _git = LocalRepoUpdateSource.FindGit(); _gitLooked = true; }
-        if (_git == null) return null;
-        var result = LaunchGuard.RunReadOnlyGit(_git, root, "status", StatusArgs, TimeSpan.FromSeconds(10), logRoutine: false);
-        if (result is not { ExitCode: 0, TimedOut: false }) return null;
-        return GitState.Parse(result.StdOut, GitRepo.Remotes(root).Count > 0, DateTime.UtcNow);
+        if (_git is { } last && LaunchGuard.RealGit(last) == null) _git = null; // uninstalled or moved since
+        if ((_git ??= LocalRepoUpdateSource.FindGit()) is not { } git) return null;
+        string? Ask(string command, IReadOnlyList<string> args) =>
+            LaunchGuard.RunReadOnlyGit(git, root, command, args, Limit, logRoutine: false) is { ExitCode: 0, TimedOut: false } r ? r.StdOut : null;
+        if (Ask("status", StatusArgs) is not { } output) return null;
+        if (LfsFiles.Unchanged(root, output, files => Ask("check-attr", new[] { "-z", "filter", "--" }.Concat(files).ToList()), Limit) is not { } unchanged) return null;
+        return GitState.Parse(output, GitRepo.Remotes(root).Count > 0, DateTime.UtcNow, unchanged);
     }
 }

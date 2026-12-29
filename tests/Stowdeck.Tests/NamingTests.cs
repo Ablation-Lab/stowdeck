@@ -50,17 +50,6 @@ public sealed class NamingTests : IDisposable
         Assert.Equal(NicknameStore.MaxLength, NicknameStore.Clean(new string('x', 500))!.Length);
     }
 
-    [Fact]
-    public void ACorruptFileStartsEmptyInsteadOfCrashing()
-    {
-        var path = Path.Combine(_dir, "nicknames.json");
-        File.WriteAllText(path, "{ not json");
-        var store = new NicknameStore(path);
-        Assert.Null(store.Get(A));
-        store.Set(A, "fresh"); // and can be written again
-        Assert.Equal("fresh", new NicknameStore(path).Get(A));
-    }
-
     // ------------------------------------------------------------------ labels
 
     private static SessionInfo Info(string id, string? title) =>
@@ -156,28 +145,6 @@ public sealed class NamingTests : IDisposable
         Assert.Contains("ARGS=--resume " + A, stdout);
         Assert.Contains("TITLE_OFF=1", stdout);
         Assert.False(File.Exists(Path.Combine(_dir, "pwned.txt")));
-    }
-
-    // ------------------------------------------------------------------ new session
-
-    [Fact]
-    public void NewSessionNameAttachesToTheSessionThatAppearsInThatFolder()
-    {
-        var launched = new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.Zero);
-        RunningSession R(string id, string cwd, int secondsAfter) =>
-            new() { Pid = Math.Abs(id.GetHashCode()), SessionId = id, Cwd = cwd, State = RunState.Idle, StartedAt = launched.AddSeconds(secondsAfter) };
-        const string Old = "cccc3333-0000-4000-8000-000000000003";
-
-        var running = new[]
-        {
-            R(Old, @"C:\Projects\notes-app", -600),   // was already running before the launch
-            R(B, @"c:\projects\NOTES-APP\", 8),       // same folder (case, trailing slash), started later
-            R(A, @"C:\Projects\notes-app", 4),        // same folder, started first: this one
-        };
-        Assert.Equal(A, PendingNameMatcher.Find(@"C:\Projects\notes-app", launched, running, _ => false));
-        Assert.Equal(B, PendingNameMatcher.Find(@"C:\Projects\notes-app", launched, running, id => id == A)); // A already named
-        Assert.Null(PendingNameMatcher.Find(@"C:\Projects\other", launched, running, _ => false));
-        Assert.Null(PendingNameMatcher.Find(@"C:\Projects\notes-app", launched, new[] { new RunningSession { Pid = 9, Cwd = @"C:\Projects\notes-app", State = RunState.Starting, StartedAt = launched.AddSeconds(2) } }, _ => false));
     }
 
     [Fact]

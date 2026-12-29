@@ -34,22 +34,28 @@ internal static class WindowFinder
     {
         var src = source ?? Source.Live;
         var owners = src.ConsoleOwners();
+        return Consoles(pid, owners, src).Select(o => Resolve(o, owners, src)).FirstOrDefault(w => w != null);
+    }
+
+    /// <summary>The console windows of the nearest process up the chain that owns one. None if that can't be told.</summary>
+    internal static List<Native.ConsoleOwner> Consoles(int pid, IReadOnlyList<Native.ConsoleOwner> owners, Source src)
+    {
         var facts = src.Query(pid);
         var seen = new HashSet<int>();
         for (int depth = 0; depth < MaxDepth && seen.Add(pid); depth++)
         {
             var mine = owners.Where(o => o.Pid == pid).ToList();
-            if (mine.Count > 0) return mine.Select(o => Resolve(o, owners, src)).FirstOrDefault(w => w != null);
+            if (mine.Count > 0) return mine;
 
             // A windowed program has no console to pass on, so whatever is above it is another program's window.
-            if (depth > 0 && src.IsGuiImage(facts.ImagePath) == true) return null;
-            if (facts.ParentPid is not int parent || parent <= 0) return null;
+            if (depth > 0 && src.IsGuiImage(facts.ImagePath) == true) return new();
+            if (facts.ParentPid is not int parent || parent <= 0) return new();
             var above = src.Query(parent);
             // The parent's PID may have been reused since: only a process that started first can be the parent.
-            if (facts.CreationFileTimeUtc is not long child || above.CreationFileTimeUtc is not long older || older > child) return null;
+            if (facts.CreationFileTimeUtc is not long child || above.CreationFileTimeUtc is not long older || older > child) return new();
             (pid, facts) = (parent, above);
         }
-        return null;
+        return new();
     }
 
     /// <summary>

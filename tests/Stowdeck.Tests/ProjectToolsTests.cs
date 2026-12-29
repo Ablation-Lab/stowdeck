@@ -407,6 +407,23 @@ public sealed class ProjectToolsTests : IDisposable
     }
 
     [Fact]
+    public void AGitFileThatLeadsToADriveOnAnotherComputerIsNeverFollowed()
+    {
+        var wt = Folder("mapped");
+        File.WriteAllText(Path.Combine(wt, ".git"), "gitdir: Q:/repo/.git\n");
+        var real = GitRepo.IsNetworkDrive;
+        try
+        {
+            GitRepo.IsNetworkDrive = path => path.StartsWith('Q');
+            Assert.Null(GitRepo.GitDirs(wt));
+            Assert.Equal("the git folder isn't local", GitRepo.UnsafeForStatus(wt));
+            GitRepo.IsNetworkDrive = _ => false;
+            Assert.NotNull(GitRepo.GitDirs(wt)); // another drive of this PC
+        }
+        finally { GitRepo.IsNetworkDrive = real; }
+    }
+
+    [Fact]
     public void ObjectAlternatesSkipTheStatusCheck()
     {
         var repo = Folder("alt", gitConfig: "[core]\n\tbare = false\n");

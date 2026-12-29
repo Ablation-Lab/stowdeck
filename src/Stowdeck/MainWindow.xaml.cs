@@ -25,16 +25,19 @@ public partial class MainWindow : Window
     private HashSet<string> _runningIds = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Sessions we just opened count as running until they register (see <see cref="LaunchGrace"/>).</summary>
     private readonly LaunchGrace _launchGrace = new();
+    private readonly OpenMarks _marks;
+    private readonly NameFollower _nameFollower;
+    private string? _nameFollowProblem;
     /// <summary>Your names for sessions (Stowdeck's own file; Claude Code's files are never touched).</summary>
     private readonly NicknameStore _names;
-    /// <summary>Names given in the New session dialog, waiting for that session to show up under Current.</summary>
-    private readonly List<PendingName> _pendingNames = new();
-    private bool _pendingWatchRunning;
-    private sealed record PendingName(string Folder, DateTimeOffset Since, string Name);
+    /// <summary>Sessions from the New session box that haven't shown up under Current yet.</summary>
+    private readonly NewSessionWatch _newSessions = new();
+    private bool _newSessionWatchRunning;
     private bool _badgeRefreshBusy;
     private readonly ObservableCollection<RecentRow> _recentRows = new();
     /// <summary>Terminal sessions that aren't Claude Code (Terminals tab). Read-only detection, like Current.</summary>
     private readonly TerminalScanner _terminalScanner;
+    private readonly TabOrder _tabOrder;
     private readonly RowColumns _columns;
     private readonly ObservableCollection<TerminalRow> _terminalRows = new();
     private Task? _terminalRefresh;
@@ -55,6 +58,8 @@ public partial class MainWindow : Window
         public NicknameStore Names { get; init; } = new();
         public TerminalScanner Terminals { get; init; } = new();
         public GroupStore Groups { get; init; } = new();
+        public OpenMarks Marks { get; init; } = new();
+        public TabOrder Tabs { get; init; } = new();
         /// <summary>Where the window was last time. Only the app itself remembers it.</summary>
         public WindowMemory? Memory { get; init; }
     }
@@ -68,7 +73,10 @@ public partial class MainWindow : Window
         _snapshots = sources.Snapshots;
         _names = sources.Names;
         _terminalScanner = sources.Terminals;
+        _tabOrder = sources.Tabs;
         _groups = sources.Groups;
+        _marks = sources.Marks;
+        _nameFollower = new NameFollower(_names, id => _store.GetSession(id, settle: true));
         _memory = sources.Memory;
         InitializeComponent();
         CurrentList.ItemsSource = _currentItems;
@@ -373,10 +381,32 @@ public partial class MainWindow : Window
     /// <summary>Running session ids from a scan, plus sessions we just opened that haven't registered yet.</summary>
     private HashSet<string> WithRecentlyLaunched(IEnumerable<string> running) => _launchGrace.Apply(running);
 
-    private async Task<HashSet<string>> ScanRunningIdsAsync()
+    private async Task<HashSet<string>> ScanRunningIdsAsync() => WithRecentlyLaunched(await Task.Run(ScanIds));
+
+    /// <summary>What's running now. Whatever is seen running needs no mark any more. Off the UI thread.</summary>
+    private List<string> ScanIds()
     {
-        var ids = await Task.Run(() => _scanner.Scan().Where(r => r.SessionId != null).Select(r => r.SessionId!).ToList());
-        return WithRecentlyLaunched(ids);
+        var looked = DateTimeOffset.UtcNow;
+        var ids = _scanner.Scan().Where(r => r.SessionId != null).Select(r => r.SessionId!).ToList();
+        _marks.Seen(ids, looked);
+        return ids;
+    }
+
+    /// <summary>A conversation that went on under a new ID keeps your name for it. Off the UI thread.</summary>
+    private void KeepNamesInStep(IEnumerable<string> open)
+    {
+        try
+        {
+            _nameFollower.Follow(open.ToHashSet(StringComparer.OrdinalIgnoreCase));
+            (_nameFollowProblem, _namesBusy) = (null, 0);
+        }
+        catch (NamesUnreadableException) { } // shown above the list (NicknameStore.Problem)
+        catch (SharedFileBusyException ex) { if (++_namesBusy >= BusyForLong) _nameFollowProblem = ex.Message; } // the next refresh tries again
+        catch (Exception ex)
+        {
+            if (_nameFollowProblem != ex.Message) App.Log(ex); // once, not every ten seconds
+            _nameFollowProblem = ex.Message;
+        }
     }
 
     // ============================================================ current
@@ -572,6 +602,8 @@ public partial class MainWindow : Window
                 Summary = r.Session.CommandLine != null && entry.CommandLine == null ? "its command can't be saved (program path unknown)" : null,
                 Terminal = entry,
                 IsRunning = true,
+                Pid = r.Session.RootPid,
+                StartedAt = r.Session.StartedAt,
                 IsChecked = r.IsChecked,
                 Group = GroupFor(r.GroupId),
             };
@@ -622,12 +654,13 @@ public partial class MainWindow : Window
 
         try
         {
-            var (rows, running) = await Task.Run(() =>
+            var (rows, running, names) = await Task.Run(() =>
             {
                 var list = _store.GetRecent(since, cts.Token);
-                var r = _scanner.Scan().Where(x => x.SessionId != null).Select(x => x.SessionId!).ToList();
+                var r = ScanIds();
+                KeepNamesInStep(r);
                 var missing = list.Select(i => !FolderProbe.Exists(i.ProjectDir)).ToList();
-                return (list.Zip(missing).ToList(), r);
+                return (list.Zip(missing).ToList(), r, _names.All);
             }, cts.Token);
             if (cts != _recentCts) return;
 
@@ -639,7 +672,7 @@ public partial class MainWindow : Window
                 Info = x.First,
                 FolderMissing = x.Second,
                 IsRunning = runningSet.Contains(x.First.SessionId),
-                Nickname = _names.Get(x.First.SessionId),
+                Nickname = names.GetValueOrDefault(x.First.SessionId),
             }).ToList();
             RecentRow.Sync(_recentRows, fresh,
                 added: r => r.PropertyChanged += RecentRow_PropertyChanged,
@@ -782,8 +815,9 @@ public partial class MainWindow : Window
             Ask(Message.Note("There are no sessions to save"));
             return;
         }
-        var dlg = new SaveSnapshotWindow(candidates) { Owner = this };
-        if (dlg.ShowDialog() != true || dlg.Result == null) return;
+        var dlg = new SaveSnapshotWindow(candidates, InTabOrderAsync) { Owner = this };
+        dlg.ShowDialog();
+        if (dlg.Result == null) return; // not what ShowDialog says: when the app exits while it's saving, that's false
         try
         {
             var path = _snapshots.Save(dlg.Result);
@@ -796,6 +830,12 @@ public partial class MainWindow : Window
             App.Log(ex);
             Ask(Message.Note("Couldn't save the snapshot", ex.Message));
         }
+    }
+
+    private async Task<List<SaveCandidate>> InTabOrderAsync(List<SaveCandidate> picked)
+    {
+        using var noLaunches = LaunchGuard.Background();
+        return await Task.Run(() => SnapshotSaving.InTabOrder(picked, _tabOrder, () => SessionQueries.GetRunning(_scanner, _store)));
     }
 
     // ============================================================ reopen
@@ -814,22 +854,28 @@ public partial class MainWindow : Window
         bool single = items.Count == 1;
         try
         {
+            // Opened by another app, or by the connector, and not running yet as far as anybody can see. Marks first: one that
+            // goes meanwhile was seen running, and then the scan has it.
+            var marked = await Task.Run(() => items.Select(i => (Id: i.SessionId, Mark: _marks.Find(i.SessionId))).Where(x => x.Mark != null).ToList());
             var running = await ScanRunningIdsAsync();
+            var starting = marked.Where(x => !running.Contains(x.Id!)).ToDictionary(x => x.Id!, x => x.Mark!.By, StringComparer.OrdinalIgnoreCase);
             var preSkipped = new List<string>();
             int leftOpen = 0;
 
-            var already = items.Where(i => i.SessionId != null && (shownOpen || running.Contains(i.SessionId))).ToList();
+            var already = items.Where(i => i.SessionId != null && (shownOpen || running.Contains(i.SessionId) || starting.ContainsKey(i.SessionId))).ToList();
+            string? By(LaunchItem i) => starting.GetValueOrDefault(i.SessionId!);
             if (already.Count > 0 && single)
             {
-                if (Ask(OpenQuestions.SecondCopy(already[0].Title ?? already[0].Label)) != 0)
+                var name = already[0].Title ?? already[0].Label;
+                if (Ask(By(already[0]) is { } by ? OpenQuestions.BeingOpened(name, by) : OpenQuestions.SecondCopy(name)) != 0)
                 {
-                    SetAllStatus("Not opened: that session is already open");
+                    SetAllStatus(By(already[0]) == null ? "Not opened: that session is already open" : "Not opened: that session is probably still starting");
                     return null;
                 }
             }
             else if (already.Count > 0)
             {
-                var answer = Ask(OpenQuestions.SomeAlreadyOpen(already.Select(a => a.Title ?? a.Label).ToList(), items.Count));
+                var answer = Ask(OpenQuestions.SomeAlreadyOpen(already.Select(a => (a.Title ?? a.Label) + (By(a) is { } by ? $" (opened moments ago by {by})" : "")).ToList(), items.Count));
                 if (answer == OpenQuestions.Cancel) return null;
                 if (answer == OpenQuestions.OpenClosed)
                 {
@@ -837,6 +883,8 @@ public partial class MainWindow : Window
                     leftOpen = already.Count; // as you asked, so it isn't reported as a problem
                 }
             }
+
+            items = items.Select(i => already.Contains(i) ? i with { Again = true } : i).ToList(); // you were asked
 
             // Off the UI thread (folder checks can block on network paths): the folder must still exist, and
             // the transcript must still exist and belong to this folder, or `claude --resume` would fail
@@ -870,11 +918,11 @@ public partial class MainWindow : Window
             if (ready.Count > 0)
             {
                 using (LaunchGuard.UserAction(userAction))
-                    result = await Task.Run(() => Launcher.Launch(ready, mode));
+                    result = await Task.Run(() => Launcher.Launch(ready, mode, _marks, () => _scanner.Scan().Select(r => r.SessionId).OfType<string>()));
             }
             else result = new LaunchResult();
-            foreach (var it in result.OpenedItems.Where(r => r.SessionId != null))
-                _launchGrace.Launched(it.SessionId!);
+            foreach (var it in result.OpenedItems.Where(r => r.OpensId != null))
+                _launchGrace.Launched(it.OpensId!);
             result.Skipped.InsertRange(0, preSkipped);
             ReportLaunch(result, single, leftOpen);
 
@@ -1028,6 +1076,9 @@ public partial class MainWindow : Window
 
     // ============================================================ names (right-click > Rename / F2)
 
+    /// <summary>Asks for a name; replaced in tests.</summary>
+    internal Func<InputDialog, bool> ShowNameBox { get; set; } = w => w.ShowDialog() == true;
+
     /// <summary>Asks for a new name; an empty name goes back to the session's own title.</summary>
     private void RenameRow(object row)
     {
@@ -1041,12 +1092,20 @@ public partial class MainWindow : Window
             Ask(Message.Note("This session can't be named yet", "It has no session ID. A new or unmatched session gets one once Claude Code registers it."));
             return;
         }
-        var dlg = new InputDialog("Rename session", "Name (leave empty to go back to the session's own title):", _names.Get(id) ?? n.MainLabel) { Owner = this };
-        if (dlg.ShowDialog() != true) return;
+        var before = _names.Get(id);
+        var shown = before ?? n.MainLabel; // the row itself may change while the box is open
+        var dlg = new InputDialog("Rename session", "Name (leave empty to go back to the session's own title):", shown, mayBeEmpty: true);
+        if (IsVisible) dlg.Owner = this;
+        if (!ShowNameBox(dlg)) return;
+        if (dlg.Value == shown && _names.Get(id) != before)
+        {
+            SetAllStatus("Not renamed: it got another name in the meantime"); // and you didn't type one
+            return;
+        }
         SetNickname(id, dlg.Value);
     }
 
-    private void SetNickname(string sessionId, string? name)
+    private void SetNickname(string sessionId, string? name, bool say = true)
     {
         string? stored;
         try
@@ -1060,7 +1119,7 @@ public partial class MainWindow : Window
             return;
         }
         ApplyNickname(sessionId, stored);
-        SetAllStatus(stored != null ? $"Named the session \u201C{stored}\u201D" : "Name cleared");
+        if (say) SetAllStatus(stored != null ? $"Named the session \u201C{stored}\u201D" : "Name cleared");
     }
 
     /// <summary>Updates every visible row for that session (Current, Recent and the open snapshot) in place.</summary>
@@ -1091,14 +1150,18 @@ public partial class MainWindow : Window
         var dlg = new NewSessionWindow(folders) { Owner = this };
         if (dlg.ShowDialog() != true || dlg.Folder is not { } folder) return;
 
-        var name = dlg.SessionName;
-        var since = DateTimeOffset.Now;
-        var result = await ReopenAsync(new List<LaunchItem> { new(folder, null, Fmt.FolderName(folder), name) }, LaunchGuard.NewSession);
-        if (name != null && result is { OpenedItems.Count: > 0 })
-        {
-            _pendingNames.Add(new PendingName(folder, since.AddSeconds(-5), name));
-            _ = WatchPendingNamesAsync();
-        }
+        await StartNewSessionAsync(folder, dlg.SessionName, dlg.Options);
+    }
+
+    /// <summary>Starts it with an ID made here, so its name can be saved for that ID without waiting for the session to show up.</summary>
+    internal async Task StartNewSessionAsync(string folder, string? name, NewSessionOptions options)
+    {
+        var at = DateTimeOffset.Now;
+        var result = await ReopenAsync(new List<LaunchItem> { new(folder, null, Fmt.FolderName(folder), name, New: options) }, LaunchGuard.NewSession);
+        if (result is not { OpenedItems.Count: > 0 }) return;
+        if (name != null) SetNickname(options.Id, name, say: false);
+        _newSessions.Add(new NewSessionWatch.Started(options.Id, folder, at, name));
+        _ = WatchNewSessionsAsync();
     }
 
     /// <summary>Folders of running sessions, then of sessions active in the last 30 days, that still exist.</summary>
@@ -1114,24 +1177,19 @@ public partial class MainWindow : Window
             .ToList();
     }
 
-    /// <summary>
-    /// After a named New session, looks for it every few seconds (read-only scans) and, once it shows up with a
-    /// session ID in that folder, gives it the name. Gives up after 5 minutes (e.g. if it never got past a prompt).
-    /// </summary>
-    private async Task WatchPendingNamesAsync()
+    /// <summary>After a New session, looks for it every few seconds (read-only scans) until it shows up, for at most five minutes.</summary>
+    private async Task WatchNewSessionsAsync()
     {
-        if (_pendingWatchRunning) return;
-        _pendingWatchRunning = true;
+        if (_newSessionWatchRunning) return;
+        _newSessionWatchRunning = true;
         using var noLaunches = LaunchGuard.Background();
         try
         {
-            while (_pendingNames.Count > 0)
+            while (_newSessions.Any)
             {
                 await Task.Delay(TimeSpan.FromSeconds(3));
-                _pendingNames.RemoveAll(p => DateTimeOffset.Now - p.Since > TimeSpan.FromMinutes(5));
-                if (_pendingNames.Count == 0) break;
                 var running = await Task.Run(() => _scanner.Scan());
-                AttachPendingNames(running);
+                LookForNewSessions(running, DateTimeOffset.Now);
             }
         }
         catch (Exception ex)
@@ -1140,18 +1198,17 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _pendingWatchRunning = false;
+            _newSessionWatchRunning = false;
         }
     }
 
-    private void AttachPendingNames(IReadOnlyList<RunningSession> running)
+    internal void LookForNewSessions(IReadOnlyList<RunningSession> running, DateTimeOffset now)
     {
-        foreach (var pending in _pendingNames.ToList())
+        foreach (var (session, id) in _newSessions.Look(running, now))
         {
-            var match = PendingNameMatcher.Find(pending.Folder, pending.Since, running, id => _names.Get(id) != null);
-            if (match == null) continue;
-            _pendingNames.Remove(pending);
-            SetNickname(match, pending.Name);
+            // Not there: its name is kept, for when you answer what it asks later on.
+            if (id == null) SetAllStatus($"The new session in {Fmt.FolderName(session.Folder)} hasn't shown up in five minutes. If its window is still open, it may be waiting for an answer.");
+            else if (session.Name != null && !string.Equals(id, session.Id, StringComparison.OrdinalIgnoreCase) && _names.Get(id) == null) SetNickname(id, session.Name);
         }
     }
 

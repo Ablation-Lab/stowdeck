@@ -128,7 +128,7 @@ public sealed class GroupOpenTests : IDisposable
         {
             Store = new SessionStore(Path.Combine(_dir, "projects")),
             Scanner = new RunningScanner(Path.Combine(_dir, "sessions"), new RunningScanner.ProcessSource(() => _running.ToDictionary(p => p, _ => "claude"), _ => default, _ => null), null, _ => { }),
-            Groups = Groups, Names = new NicknameStore(Path.Combine(_dir, "names.json")), Snapshots = new SnapshotStore(Path.Combine(_dir, "snapshots")),
+            Groups = Groups, Names = new NicknameStore(Path.Combine(_dir, "names.json")), Snapshots = new SnapshotStore(Path.Combine(_dir, "snapshots")), Marks = new OpenMarks(_dir),
             Terminals = new TerminalScanner(new TerminalScanner.Source(() => Array.Empty<Native.ProcEntry>(), () => Array.Empty<Native.ConsoleOwner>(), _ => default, _ => null, _ => null, _ => false, 1, null)),
         })
         { Answer = m => throw new Xunit.Sdk.XunitException("unexpected question: " + m.Heading + " " + m.Body) };
@@ -172,6 +172,61 @@ public sealed class GroupOpenTests : IDisposable
         if (mode != OpenMode.WindowsTerminalTab) return;
         Assert.Contains($"wt.exe -w stowdeck-g-{id} new-tab ", lines[0]);
         Assert.Equal(2, Regex.Matches(lines[0], "--tabColor #D583AE ").Count);
+    });
+
+    [Fact]
+    public Task OneAnotherAppIsOpeningAsksFirst() => UiThread.Run(async () =>
+    {
+        Groups.Update(d => { var g = GroupRules.Create(d, "Apps", "teal"); return GroupRules.Move(d, new[] { new GroupMember(G(1), Folder(1), "t") }, g.Id, DateTimeOffset.Now); });
+        Assert.Null(new OpenMarks(_dir, "Stowdeck Building").Take(G(1)));
+        var w = await Open();
+        var asked = new List<Message>();
+        int answer = 1;
+        w.Answer = m => { asked.Add(m); return answer; };
+        var row = w.CurrentList.Items.OfType<IOpenableRow>().Single();
+        await w.OpenRowAsync(row);
+        Assert.Empty(_started);
+        Assert.Contains("Stowdeck Building", asked.Single().Body);
+        answer = 0;
+        await w.OpenRowAsync(row);
+        Assert.Single(_started);
+        w.Close();
+    });
+
+    [Fact]
+    public Task ANewSessionHasItsNameFromTheStart() => UiThread.Run(async () =>
+    {
+        var w = await Open();
+        var options = NewSessionOptions.Create("sonnet", "low");
+        await w.StartNewSessionAsync(Folder(1), "Recipe app", options);
+        Assert.Contains($"--session-id {options.Id} --model sonnet --effort low", Visible(Assert.Single(_started).Psi));
+        var names = new NicknameStore(Path.Combine(_dir, "names.json"));
+        Assert.Equal("Recipe app", names.Get(options.Id));
+        w.LookForNewSessions(new[] { new RunningSession { Pid = Environment.ProcessId, SessionId = G(2), Cwd = Folder(1), StartedAt = DateTimeOffset.Now } }, DateTimeOffset.Now.AddSeconds(40));
+        Assert.Null(names.Get(G(2))); // somebody else's, in the same folder
+        w.Close();
+    });
+
+    [Fact]
+    public Task TheNewSessionBoxOffersModelsAndEffort() => UiThread.Run(() =>
+    {
+        var box = new NewSessionWindow(new List<string>());
+        System.Windows.Controls.RadioButton Button(System.Windows.Controls.Panel panel, string text) => panel.Children.OfType<System.Windows.Controls.RadioButton>().Single(b => (string)b.Content == text);
+        Assert.Equal((null, null), (box.Options.Model, box.Options.Effort)); // Default
+        Button(box.ModelChoices, "Haiku").IsChecked = true;
+        Button(box.EffortChoices, "Max").IsChecked = true;
+        Assert.Equal(("haiku", "max"), (box.Options.Model?.Key, box.Options.Effort?.Key));
+        box.Close();
+
+        var before = Environment.GetEnvironmentVariable("CLAUDE_CODE_EFFORT_LEVEL");
+        Environment.SetEnvironmentVariable("CLAUDE_CODE_EFFORT_LEVEL", "low");
+        try
+        {
+            var told = new NewSessionWindow(new List<string>());
+            Assert.Contains("CLAUDE_CODE_EFFORT_LEVEL", told.ChoiceNote.Text);
+            told.Close();
+        }
+        finally { Environment.SetEnvironmentVariable("CLAUDE_CODE_EFFORT_LEVEL", before); }
     });
 
     [Fact]

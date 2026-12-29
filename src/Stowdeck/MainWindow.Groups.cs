@@ -16,6 +16,9 @@ public partial class MainWindow
 {
     private readonly GroupStore _groups;
     private string? _groupSaveProblem;
+    /// <summary>How many refreshes in a row couldn't save. Once or twice is somebody else saving; after that it's said.</summary>
+    private int _groupsBusy, _namesBusy;
+    private const int BusyForLong = 3;
 
     private IEnumerable<GroupHeadingRow> Headings => _currentItems.OfType<GroupHeadingRow>();
 
@@ -24,22 +27,27 @@ public partial class MainWindow
     /// <summary>A read-only scan, the groups brought in step with it, and the list built from both.</summary>
     private (List<IListRow> Rows, List<RunningEntry> Running) GatherCurrent()
     {
+        var looked = DateTimeOffset.UtcNow;
         var running = SessionQueries.GetRunning(_scanner, _store);
+        var openIds = running.Select(e => e.Running.SessionId).OfType<string>().ToList();
+        _marks.Seen(openIds, looked);
         var open = running.Where(e => SessionStore.IsValidSessionId(e.Running.SessionId))
             .Select(e => new GroupMember(e.Running.SessionId!, e.ProjectDir, e.Running.Name ?? e.Info?.Title, e.Info?.Started ?? e.Running.StartedAt)).ToList();
         // Each member is looked up several times over: read each only once per refresh.
-        var looked = new Dictionary<string, CurrentListing.ClosedSession>(StringComparer.OrdinalIgnoreCase);
+        var lookedUp = new Dictionary<string, CurrentListing.ClosedSession>(StringComparer.OrdinalIgnoreCase);
         CurrentListing.ClosedSession Look(string id, string? folder)
         {
-            if (looked.TryGetValue(id, out var known)) return known;
+            if (lookedUp.TryGetValue(id, out var known)) return known;
             var file = _store.FindFile(id, folder, settle: true);
-            return looked[id] = new CurrentListing.ClosedSession(file == null ? null : _store.GetSessionFromFile(file), file != null);
+            return lookedUp[id] = new CurrentListing.ClosedSession(file == null ? null : _store.GetSessionFromFile(file), file != null);
         }
         KeepGroupsInStep(open, (id, folder) => Look(id, folder).Info);
+        KeepNamesInStep(openIds);
         var data = _groups.Current;
         var terminals = data.Groups.Any(g => g.Terminals.Count > 0) ? _terminalScanner.Scan() : new List<TerminalSession>();
         int days = data.Groups.Count > 0 ? CleanupNotice.ReadDays() : 0;
-        var inputs = new CurrentListing.Inputs(data, running, e => Look(e.Id, e.Folder), terminals, _names.Get, FolderProbe.Exists)
+        var names = _names.All;
+        var inputs = new CurrentListing.Inputs(data, running, e => Look(e.Id, e.Folder), terminals, id => id == null ? null : names.GetValueOrDefault(id), FolderProbe.Exists)
             { Cleanup = file => CleanupNotice.ForFile(file, days, DateTimeOffset.Now) };
         return (CurrentListing.Build(inputs), running);
     }
@@ -48,10 +56,11 @@ public partial class MainWindow
     {
         try
         {
-            _groups.Update(d => GroupRules.Maintain(d, open, lookup, DateTimeOffset.Now));
-            _groupSaveProblem = null;
+            _groups.KeepInStep(open, lookup, DateTimeOffset.Now);
+            (_groupSaveProblem, _groupsBusy) = (null, 0);
         }
         catch (GroupsUnreadableException) { } // shown above the list (GroupStore.Problem)
+        catch (SharedFileBusyException ex) { if (++_groupsBusy >= BusyForLong) _groupSaveProblem = ex.Message; } // the next refresh tries again
         catch (Exception ex)
         {
             if (_groupSaveProblem != ex.Message) App.Log(ex); // once, not every ten seconds
@@ -59,12 +68,13 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>What the Current tab says about groups: a problem with the file, the hint while there are none, and Fold all.</summary>
+    /// <summary>What the Current tab says about names and groups: a problem with a file, the hint while there are no groups, and Fold all.</summary>
     private void ShowGroupState()
     {
         int refused = _groups.Current.Groups.Refused.Count;
         var problem = _groups.Problem ?? (_groupSaveProblem != null ? "Your groups couldn't be saved: " + _groupSaveProblem
             : refused > 0 ? $"{(refused == 1 ? "One group" : $"{refused} groups")} in your groups file can't be used, so {(refused == 1 ? "it isn't" : "they aren't")} shown. Nothing has been removed from the file: {_groups.FilePath}" : null);
+        if ((_names.Problem ?? (_nameFollowProblem != null ? "Your names couldn't be saved: " + _nameFollowProblem : null)) is { } names) problem = problem == null ? names : names + "\n" + problem;
         GroupProblem.Text = problem ?? "";
         GroupProblem.Visibility = problem == null ? Visibility.Collapsed : Visibility.Visible;
         bool any = Headings.Any();
@@ -236,20 +246,15 @@ public partial class MainWindow
         var box = new GroupWindow(group, Candidates(group, Array.Empty<object>(), data), group.Colour, RuleElsewhere(data, group));
         if (IsVisible) box.Owner = this;
         if (!ShowGroupBox(box)) return;
-        bool found = false;
+        var edit = box.Changes;
+        string? saved = null;
         if (ChangeGroups(d =>
             {
-                if (d.Find(id) is not { } g) return false;
-                found = true;
-                g.Name = box.GroupName;
-                if (box.Colour != GroupColours.Resolve(g.Colour)) g.Colour = box.Colour;
-                GroupRules.Move(d, box.Unticked.Select(c => c.Member), null, DateTimeOffset.Now);
-                // Only the newly ticked: one a folder rule added stays rule-added unless you move it yourself.
-                GroupRules.Move(d, box.Ticked.Select(c => c.Member).Where(m => GroupRules.GroupOf(d, m.Id) != g), id, DateTimeOffset.Now);
-                GroupRules.ChangeFolders(d, g, box.AddedFolders, box.RemovedFolders, DateTimeOffset.Now); // only what you changed in the box
-                return true;
+                bool found = GroupRules.Edit(d, id, edit, DateTimeOffset.Now);
+                saved = found ? d.Find(id)!.Name : null;
+                return found;
             }))
-            SetAllStatus(found ? $"Saved {box.GroupName}" : "That group isn't there any more");
+            SetAllStatus(saved != null ? $"Saved {saved}" : "That group isn't there any more");
     }
 
     /// <summary>The sessions the box offers: the group's own first, then what's selected and everything open.</summary>
@@ -371,24 +376,15 @@ public partial class MainWindow
         Title = t.Saved.Label,
         Terminal = t.Saved,
         IsRunning = t.IsOpen,
+        Pid = t.Pid,
+        StartedAt = t.ProcessCreated is { } created ? DateTimeOffset.FromFileTime(created) : null,
         IsChecked = true,
         Group = GroupFor(t.GroupId),
     };
 
     private SnapshotGroup? GroupFor(string? groupId) => SnapshotGroup.From(_groups.Current.Find(groupId));
 
-    private SaveCandidate CandidateFor(CurrentRow row, bool tick) => new()
-    {
-        SessionId = row.Info != null ? row.SessionId : null, // no transcript yet => it opens as a fresh session
-        ProjectDir = row.ProjectDir!,
-        Nickname = row.Nickname,
-        Title = row.Info?.Title,
-        Summary = row.Info?.LastPrompt,
-        LastActive = row.LastActive,
-        IsRunning = row.IsOpen,
-        IsChecked = tick,
-        Group = GroupFor(row.GroupId),
-    };
+    private SaveCandidate CandidateFor(CurrentRow row, bool tick) => SnapshotSaving.Candidate(row, GroupFor(row.GroupId), tick);
 
     internal ContextMenu BuildGroupMenu(GroupHeadingRow h)
     {

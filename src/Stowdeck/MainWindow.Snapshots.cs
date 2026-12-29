@@ -144,8 +144,12 @@ public partial class MainWindow
 
     // ------------------------------------------------------------ search
 
-    private bool SnapshotMatches(SnapshotListItem item) =>
-        _query.IsEmpty || SessionSearch.Match(_query, item.SearchFields(_names.Get).ToList()).IsMatch;
+    private bool SnapshotMatches(SnapshotListItem item)
+    {
+        if (_query.IsEmpty) return true;
+        var names = _names.All;
+        return SessionSearch.Match(_query, item.SearchFields(id => id == null ? null : names.GetValueOrDefault(id)).ToList()).IsMatch;
+    }
 
     /// <summary>Filters the list and marks the words in it and in the selected snapshot. Everything in that one stays listed.</summary>
     private void SearchSnapshots()

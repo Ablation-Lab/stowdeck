@@ -148,10 +148,12 @@ begin
   if CurUninstallStep <> usPostUninstall then Exit;
   Data := ExpandConstant('{userappdata}\Stowdeck');
   Text := 'Stowdeck and its shortcuts have been removed.' + #13#10#13#10 +
-          'Your settings, session names and snapshots are kept, in:' + #13#10 + Data + #13#10;
+          'Your settings, session names, groups and snapshots are kept, in:' + #13#10 + Data + #13#10;
   Snapshots := GetEnv('STOWDECK_SNAPSHOTS');
   if Snapshots <> '' then Text := Text + #13#10 + 'Your snapshots are in the folder STOWDECK_SNAPSHOTS names:' + #13#10 + Snapshots + #13#10;
-  Text := Text + #13#10 + 'Installing Stowdeck again picks them up. If you don''t need them, delete that folder.';
+  Text := Text + #13#10 + 'Installing Stowdeck again picks them up.' + #13#10#13#10 +
+          'Stowdeck Building keeps its names and groups in that folder too. If you use it, please keep the folder.' + #13#10 +
+          'Otherwise, if you don''t need them, you can delete it.';
   Log(Text);
   if not UninstallSilent then MsgBox(Text, mbInformation, MB_OK);
 end;

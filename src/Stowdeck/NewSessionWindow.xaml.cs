@@ -5,7 +5,7 @@ using Stowdeck.Services;
 
 namespace Stowdeck;
 
-/// <summary>Picks a project folder (folder picker or a recent one) and an optional name for a new session.</summary>
+/// <summary>Picks a project folder (folder picker or a recent one) for a new session, and optionally its name, model and effort.</summary>
 public partial class NewSessionWindow : Window
 {
     public sealed record FolderChoice(string Path, string Name)
@@ -19,9 +19,16 @@ public partial class NewSessionWindow : Window
     /// <summary>The optional name, already cleaned (null when left empty).</summary>
     public string? SessionName { get; private set; }
 
+    /// <summary>Its ID, and the model and effort chosen.</summary>
+    internal NewSessionOptions Options => NewSessionOptions.Create(Chosen(ModelChoices), Chosen(EffortChoices));
+
     public NewSessionWindow(IReadOnlyList<string> recentFolders)
     {
         InitializeComponent();
+        Offer(ModelChoices, "model", "Model", NewSessionOptions.Models);
+        Offer(EffortChoices, "effort", "Effort", NewSessionOptions.Efforts);
+        if (Environment.GetEnvironmentVariable("CLAUDE_CODE_EFFORT_LEVEL") is { Length: > 0 })
+            ChoiceNote.Text = "Default leaves the model to Claude Code. You can change it in the session with /model. The effort is set by CLAUDE_CODE_EFFORT_LEVEL on this PC, whatever you choose here.";
         var choices = recentFolders.Select(p => new FolderChoice(p, ViewModels.Fmt.FolderName(p))).ToList();
         RecentFolders.ItemsSource = choices;
         NoRecentText.Visibility = choices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -34,6 +41,24 @@ public partial class NewSessionWindow : Window
         base.OnSourceInitialized(e);
         Theme.ApplyTitleBar(this);
     }
+
+    /// <summary>"Default" and one button per choice. Each button carries its key, or null.</summary>
+    private static void Offer(System.Windows.Controls.Panel panel, string group, string what, IReadOnlyList<ClaudeChoice> choices)
+    {
+        foreach (var choice in choices.Prepend(new ClaudeChoice("", "Default")))
+        {
+            var button = new System.Windows.Controls.RadioButton
+            {
+                Content = choice.Name, GroupName = group, Tag = choice.Key.Length == 0 ? null : choice.Key,
+                IsChecked = choice.Key.Length == 0, Margin = new Thickness(0, 3, 16, 3),
+            };
+            System.Windows.Automation.AutomationProperties.SetName(button, what + ": " + choice.Name);
+            panel.Children.Add(button);
+        }
+    }
+
+    private static string? Chosen(System.Windows.Controls.Panel panel) =>
+        panel.Children.OfType<System.Windows.Controls.RadioButton>().FirstOrDefault(b => b.IsChecked == true)?.Tag as string;
 
     private void Browse_Click(object sender, RoutedEventArgs e)
     {
